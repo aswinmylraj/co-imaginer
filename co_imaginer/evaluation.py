@@ -7,7 +7,7 @@ from typing import Protocol
 import torch
 from tensordict import TensorDict
 
-from co_imaginer.graph import AgentGraph
+from co_imaginer.graph import AgentGraph, Links
 
 HORIZONS = (15, 30, 50)
 
@@ -136,13 +136,31 @@ def perfect_links(graph: AgentGraph) -> AgentGraph:
     return graph
 
 
-LINK_MODELS: dict[str, LinkModel] = {"perfect": perfect_links}
+DEFAULT_LINKS = Links()
+
+
+def realistic_links(graph: AgentGraph, links: Links = DEFAULT_LINKS) -> AgentGraph:
+    # Deployment test under realistic links (PLAN.md item 9): sampled path-loss
+    # drops and the k-nearest receive cap, rebuilt from the graph's positions.
+    return AgentGraph(graph.positions, graph.n_agents, graph.comm_range, links)
+
+
+LINK_MODELS: dict[str, LinkModel] = {
+    "perfect": perfect_links,
+    "realistic": realistic_links,
+}
 
 
 def with_links(rssm: torch.nn.Module, links: LinkModel) -> torch.nn.Module:
     build = rssm.graph
 
-    def linked_graph(positions: torch.Tensor | None) -> AgentGraph | None:
+    def linked_graph(
+        positions: torch.Tensor | None, imagined: bool = False
+    ) -> AgentGraph | None:
+        # Imagination graphs keep the model's own links. The link model is the
+        # real channel, so it applies to graphs built from real positions.
+        if imagined:
+            return build(positions, imagined=True)
         graph = build(positions)
         return None if graph is None else links(graph)
 

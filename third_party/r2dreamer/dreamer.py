@@ -448,7 +448,7 @@ class Dreamer(nn.Module):
         graph = self.rssm.graph(positions)
         # (B, T, S, K), (B, T, D), (B, T, S, K)
         post_stoch, post_deter, post_logit = self.rssm.observe(
-            embed, data["action"], initial, data["is_first"], positions
+            embed, data["action"], initial, data["is_first"], positions, graph
         )
         # (B, T, S, K)
         _, prior_logit = self.rssm.prior(post_deter, graph)
@@ -529,14 +529,19 @@ class Dreamer(nn.Module):
         # Sec. 2.2.3, CoDreamer: imagination keeps the graph of the starting step for
         # every imagined step (the frozen graph). `graph` has lead (B, T), which
         # matches the flattened (B*T) start states.
-        imag_feat, imag_action, imag_positions = self._imagine(start, self.imag_horizon + 1, graph)
+        # With realistic links, imagination uses the delivery-scaled graph at the
+        # same positions instead of the sampled drops of the replayed step.
+        imag_start_graph = self.rssm.imagined(graph)
+        imag_feat, imag_action, imag_positions = self._imagine(start, self.imag_horizon + 1, imag_start_graph)
         imag_feat, imag_action = imag_feat.detach(), imag_action.detach()
         # The same frozen edges copied along the imagined-time axis, for heads that
         # see the whole (B*T, T_imag, F) trajectory at once.
         if imag_positions is not None:
-            imag_graph = self.rssm.graph(imag_positions.reshape(*graph.lead, *imag_positions.shape[1:]))
+            imag_graph = self.rssm.graph(
+                imag_positions.reshape(*graph.lead, *imag_positions.shape[1:]), imagined=True
+            )
         elif graph is not None:
-            imag_graph = graph.repeat_steps(self.imag_horizon + 1)
+            imag_graph = imag_start_graph.repeat_steps(self.imag_horizon + 1)
         else:
             imag_graph = None
 

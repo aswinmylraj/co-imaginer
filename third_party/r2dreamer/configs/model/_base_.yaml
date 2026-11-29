@@ -14,6 +14,16 @@ comm:
   # Observation key whose first two numbers are the robot's (x, y) position.
   position_key: obs
   graph_mode: frozen
+  # Links, PLAN.md item 9: perfect, or realistic (path-loss drops and a cap of
+  # k_receive neighbours). Realistic needs dense: True.
+  links: perfect
+  # Most neighbours a robot listens to, the k nearest whose messages arrive.
+  # null means no cap. With 4 robots only 1 or 2 changes anything.
+  k_receive: 2
+  # Log-distance path loss, Eq. 1 in the proposal, with delivery 0.5 at
+  # comm_range. Exponent 2 (free space) and fade 2 dB give 0.953 at comm_range / 2.
+  path_loss_exponent: 2.0
+  fade_db: 2.0
 
 act_entropy: 3e-4
 kl_free: 1.0

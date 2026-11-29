@@ -18,13 +18,14 @@ from co_imaginer.evaluation import (
     graph_f1,
     keep_edges,
     perfect_links,
+    realistic_links,
     reward_error,
     rollout,
     true_positions,
     valid_starts,
     with_links,
 )
-from co_imaginer.graph import AgentGraph
+from co_imaginer.graph import AgentGraph, Links
 from co_imaginer.vmas_agents import VmasAgents
 
 RSSM_CONFIG = OmegaConf.create(
@@ -186,6 +187,23 @@ def test_perfect_links(comm_range):
     assert perfect_links(graph) is graph
 
 
+# Every robot within range of the others. The deployment channel samples drops
+# and caps each robot at k neighbours, built from the graph's own positions.
+@pytest.mark.parametrize("k", [1, 2, None])
+def test_realistic_links(k):
+    torch.manual_seed(0)
+    graph = AgentGraph(torch.rand(64, 2) * 0.3, 4, 0.5)
+    linked = realistic_links(graph, Links(k_receive=k))
+    assert linked.links == Links(k_receive=k)
+    assert torch.equal(linked.positions, graph.positions)
+    assert not (linked.adjacency & ~graph.adjacency).any()
+    assert linked.adjacency.sum() < graph.adjacency.sum()
+    if k is not None:
+        assert int(linked.adjacency.sum(-1).max()) <= k
+
+
+# The link model is the real channel: it applies to graphs from real positions
+# and leaves the model's own imagination graphs alone.
 @pytest.mark.parametrize(("enabled", "expected_edges"), [(True, 0), (False, None)])
 def test_with_links(enabled, expected_edges):
     comm = OmegaConf.create(
@@ -200,10 +218,13 @@ def test_with_links(enabled, expected_edges):
 
     with_links(model, drop_all)
     graph = model.graph(torch.zeros(4, 2))
+    imagined = model.graph(torch.zeros(4, 2), imagined=True)
     if expected_edges is None:
         assert graph is None
+        assert imagined is None
     else:
         assert graph.edge_index.shape[1] == expected_edges
+        assert imagined.edge_index.shape[1] == 4
 
 
 @pytest.mark.parametrize(("batch_size", "action_size"), [(4, 2), (8, 3)])
