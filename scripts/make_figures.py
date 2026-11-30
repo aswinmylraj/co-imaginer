@@ -236,7 +236,7 @@ def plot_learning_curves(curves: dict, bins: int, output: Path) -> Path | None:
         setup_axes(axes)
         axes.set_title(f"{agents} robots", fontsize=9)
         axes.set_xlim(left=0)
-        axes.set_xlabel("Environment steps", fontsize=8)
+        axes.set_xlabel("Robot steps", fontsize=8)
         axes.set_ylabel("Episode return", fontsize=8)
         axes.tick_params(labelsize=7)
         axes.legend(fontsize=6, frameon=False)
