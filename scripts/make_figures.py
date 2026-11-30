@@ -21,7 +21,9 @@ METHODS = {
 }
 COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300")
 MARKERS = ("o", "s", "^", "D", "v", "P")
-RUN_NAME = re.compile(r"^(?P<method>.+?)_vmas_\w+?_n(?P<agents>\d+)_s(?P<seed>\d+)$")
+RUN_NAME = re.compile(
+    r"^(?P<method>.+?)_vmas_\w+?_n(?P<agents>\d+)_s(?P<seed>\d+)(?:_[a-z]+)?$"
+)
 SCORE_KEY = "episode/score"
 GPU_MEMORY_KEY = "system.gpu.0.memoryAllocatedBytes"
 HORIZONS = ("15", "30", "50")
@@ -105,6 +107,12 @@ def local_runs(roots: list[Path], links: str) -> tuple[dict, dict, dict]:
     return curves, evaluations, costs
 
 
+def select_runs(stored: list[dict]) -> dict[tuple[str, int, int], dict]:
+    valid = [run for run in stored if "overwritten" not in run["tags"]]
+    valid.sort(key=lambda run: len(run["name"]), reverse=True)
+    return {run_key(run["name"]): run for run in valid}
+
+
 def wandb_runs(path: str, cache: Path, refresh: bool) -> tuple[dict, dict]:
     if cache.exists() and not refresh:
         stored = json.loads(cache.read_text())
@@ -118,6 +126,7 @@ def wandb_runs(path: str, cache: Path, refresh: bool) -> tuple[dict, dict]:
             points = [
                 (row["_step"], row[SCORE_KEY])
                 for row in run.scan_history(keys=["_step", SCORE_KEY])
+                if row.get(SCORE_KEY) is not None
             ]
             system = run.history(stream="system", pandas=False)
             memory = [row[GPU_MEMORY_KEY] for row in system if GPU_MEMORY_KEY in row]
@@ -125,6 +134,7 @@ def wandb_runs(path: str, cache: Path, refresh: bool) -> tuple[dict, dict]:
                 {
                     "name": run.name,
                     "state": run.state,
+                    "tags": list(run.tags),
                     "points": points,
                     "runtime_hours": run.summary.get("_runtime", float("nan")) / 3600,
                     "peak_gpu_memory_gb": max(memory) / 1e9 if memory else float("nan"),
@@ -134,8 +144,7 @@ def wandb_runs(path: str, cache: Path, refresh: bool) -> tuple[dict, dict]:
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(stored))
     curves, costs = {}, {}
-    for run in stored:
-        key = run_key(run["name"])
+    for key, run in select_runs(stored).items():
         curves[key] = {"points": run["points"], "source": run["name"]}
         costs[key] = run
     return curves, costs
