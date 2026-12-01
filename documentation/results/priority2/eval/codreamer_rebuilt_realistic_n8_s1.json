@@ -1,0 +1,43 @@
+{
+  "run_dir": "runs_n8/rebuilt_realistic/rebuilt_realistic_s1",
+  "checkpoint": "runs_n8/rebuilt_realistic/rebuilt_realistic_s1/latest.pt",
+  "communication": true,
+  "graph_mode": "rebuilt",
+  "links": "realistic",
+  "comm_range": 0.5,
+  "seed": 1000,
+  "worlds": 64,
+  "steps": 404,
+  "episodes": 256,
+  "return_mean": 3.751953125,
+  "return_std": 1.9565584659576416,
+  "collisions_mean": 9.248046875,
+  "windows": 2624,
+  "frozen": {
+    "graph_f1": {
+      "15": 0.7541847897719783,
+      "30": 0.6101077978440431,
+      "50": 0.5217516388221031
+    }
+  },
+  "world_model": {
+    "graph_f1": {
+      "15": 0.8426494795168432,
+      "30": 0.795705958175417,
+      "50": 0.758426044435693
+    },
+    "reward_error": {
+      "15": 0.07700788974761963,
+      "30": 0.06788043677806854,
+      "50": 0.05172664299607277
+    },
+    "position_error": {
+      "15": 0.1497943252325058,
+      "30": 0.22498399019241333,
+      "50": 0.2915177643299103
+    },
+    "imagined_steps_per_second": 177320.33285579883
+  },
+  "wall_clock_seconds": 17.821666419004032,
+  "peak_gpu_memory_gb": 4.697539584
+}
