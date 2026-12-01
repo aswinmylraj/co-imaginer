@@ -22,7 +22,7 @@ Hardware lists only what training and testing need. Coding work needs no special
 | 9 | Add realistic links: path-loss drop sampling, attention scaling in imagination and the learned k-neighbour receive cap (scorer and straight-through Gumbel top-k). Unit tests: delivery probability is 0.5 at distance C and above 0.95 at C/2. With k or fewer neighbours in range, all are selected. With more than k, exactly k are selected and gradients reach the scorer. | AM | In review (#29) | Nil | pytest | 25 Nov |
 | 10 | Write evaluation scripts: realistic-link deployment test and offline graph F1 at 15, 30 and 50 imagined steps. | JZ | Done (#21, #28) | Nil | Nil | 25 Nov |
 | 11 | Train Priority 1: 6 methods (IPPO, IDreamer and the four ablation variants) on Discovery with 4 robots, horizon 15, 3 seeds. 18 runs, 6 GPU-hours or less each. | AM, TKBH | Not done, seed 0 of 4 methods finished | RTX 4060 (8 GB), RTX 5060 Ti | Nil | 29 Nov |
-| 12 | Train Priority 2: the same 18 runs with 8 robots. | AM, TKBH | Done (#35) | RTX 4060 (8 GB), RTX 5060 Ti | Nil | 1 Dec |
+| 12 | Train Priority 2: the same 18 runs with 8 robots. | AM, TKBH | Done (#36) | RTX 4060 (8 GB), RTX 5060 Ti | Nil | 1 Dec |
 | 13 | Evaluate every finished run: realistic-link deployment test and offline graph F1. | JZ | Not done, scripts in #21, #28 | RTX 2070 Super (8 GB) | Nil | 1 Dec |
 | 14 | Produce figures: learning curves, 2x2 results table, graph F1 against horizon, cost table (wall-clock, GPU memory, imagined steps per second). | JZ | Not done, script in #28 | Nil | matplotlib | 2 Dec |
 | 15 | Build the 15-minute talk and rehearse it once in full. | AM, JZ, TKBH | Not done | Nil | Nil | 3 Dec |
