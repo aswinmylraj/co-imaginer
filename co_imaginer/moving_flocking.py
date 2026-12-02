@@ -1,16 +1,27 @@
 import math
 
 import torch
-from vmas.scenarios.flocking import HeuristicPolicy
+from vmas.scenarios.flocking import HeuristicPolicy as FlockingHeuristic
 from vmas.scenarios.flocking import Scenario as Flocking
 
-__all__ = ["HeuristicPolicy", "Scenario"]
+
+class HeuristicPolicy(FlockingHeuristic):
+    def compute_action(self, observation: torch.Tensor, u_range: float) -> torch.Tensor:
+        no_target = torch.zeros_like(observation[:, :2])
+        flocking_layout = torch.cat(
+            [observation[:, :4], no_target, observation[:, 4:]], 1
+        )
+        return super().compute_action(flocking_layout, u_range)
 
 
 class Scenario(Flocking):
     def make_world(self, batch_dim: int, device: torch.device, **kwargs):
         self.obstacle_speed = kwargs.pop("obstacle_speed", 0.2)
         world = super().make_world(batch_dim, device, **kwargs)
+        # Flocking builds World without bounds, so robots could leave the obstacles' arena.
+        world._x_semidim = self.x_dim
+        world._y_semidim = self.y_dim
+        world._agents.remove(self._target)
         self.obstacle_vel = torch.zeros(
             batch_dim, len(self.obstacles), world.dim_p, device=device
         )
@@ -26,6 +37,11 @@ class Scenario(Flocking):
             self.obstacle_vel = vel
         else:
             self.obstacle_vel[env_index] = vel[0]
+
+    def observation(self, agent):
+        return torch.cat(
+            [agent.state.pos, agent.state.vel, agent.sensors[0].measure()], -1
+        )
 
     def pre_step(self):
         bound = torch.tensor([self.x_dim, self.y_dim], device=self.world.device)
