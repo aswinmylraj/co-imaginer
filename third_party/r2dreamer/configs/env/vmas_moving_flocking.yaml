@@ -8,7 +8,8 @@ eval_episode_num: 0
 action_repeat: 1
 train_ratio: 512
 scenario_kwargs:
-  obstacle_speed: 0.2
+  obstacle_speed_range: [0.1, 0.3]
+  turn_probability: 0.02
 
 seed: ${seed}
 device: ${device}

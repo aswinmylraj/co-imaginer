@@ -45,7 +45,7 @@ Core training code and the DMC proprio and 12M configs only: `buffer.py`, `distr
   - `rssm.py`: `choose` applies the learned receive cap from each robot's recurrent state in `obs_step` and `img_step_rebuilt`. `anneal` lowers the temperature after each update.
   - `dreamer.py`: acting, the replayed graph and imagination use the chosen links. Rebuilt imagination stacks the graphs the rollout used.
   - `configs/env/vmas_flocking.yaml`: VMAS Flocking with Discovery's training settings.
-  - `configs/env/vmas_moving_flocking.yaml`: Flocking with obstacles that cross the arena at `obstacle_speed` (`co_imaginer/moving_flocking.py`).
+  - `configs/env/vmas_moving_flocking.yaml`: Flocking without a target in a walled 1 m arena (`co_imaginer/moving_flocking.py`). Obstacles cross it at a random speed in `obstacle_speed_range`, turn with `turn_probability` per step, and `n_patrols` more slide along the walls. Hitting an obstacle costs the robot-robot collision reward.
   - `train.py`: run names add `_sampled`, `_learned` and `_k<k>` for those settings.
 
 - Resume, off unless `resume=True`:
