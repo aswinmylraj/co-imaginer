@@ -1,0 +1,11 @@
+{
+  "sources": [
+    "codreamer_frozen_perfect_n4_s0.json (AM, release v0.0.1)",
+    "codreamer_frozen_perfect_n4_s0_tkbh.json (TKBH, trained 24 Nov)"
+  ],
+  "method": "pooled over the episodes of both checkpoints",
+  "episodes": 512,
+  "return_mean": 1.8555,
+  "return_std": 1.5334,
+  "collisions_per_robot": 14.9268
+}
