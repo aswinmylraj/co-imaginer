@@ -49,6 +49,7 @@ def main(config):
         id=run_name,
         project=config.wandb_project,
         entity=config.wandb_entity,
+        resume="never",
         config=OmegaConf.to_container(config, resolve=True),
     )
     logger = tools.Logger(logdir, writer)
