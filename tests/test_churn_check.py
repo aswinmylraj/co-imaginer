@@ -36,7 +36,7 @@ def test_window_churn(edges: list, horizon: int, churn: float, f1: float) -> Non
     assert result["frozen_graph_f1"] == pytest.approx(f1)
 
 
-@pytest.mark.parametrize("scenario", ["discovery", "flocking"])
+@pytest.mark.parametrize("scenario", ["discovery", "flocking", "moving_flocking"])
 def test_rollout_positions(scenario: str) -> None:
     positions, mean_speed = rollout_positions(4, "scripted", 1.0, 2, 3, 0, scenario)
     assert positions.shape == (3, 2, 4, 2)

@@ -1,3 +1,4 @@
+import importlib
 import itertools
 
 import gymnasium as gym
@@ -5,6 +6,14 @@ import numpy as np
 import torch
 import vmas
 from tensordict import TensorDict
+
+CUSTOM_SCENARIOS = {"moving_flocking": "co_imaginer.moving_flocking"}
+
+
+def scenario_module(scenario: str):
+    return importlib.import_module(
+        CUSTOM_SCENARIOS.get(scenario, f"vmas.scenarios.{scenario}")
+    )
 
 
 class VmasAgents:
@@ -19,7 +28,7 @@ class VmasAgents:
         **scenario_kwargs,
     ) -> None:
         self._env = vmas.make_env(
-            scenario,
+            scenario_module(scenario).Scenario(),
             num_envs=num_worlds,
             device=device,
             continuous_actions=True,

@@ -13,7 +13,7 @@ from buffer import Buffer
 from co_imaginer.run import Checkpointer
 from dreamer import Dreamer
 from envs import make_envs
-from trainer import OnlineTrainer
+from trainer import OnlineTrainer, checkpoint_state
 
 warnings.filterwarnings("ignore")
 sys.path.append(str(pathlib.Path(__file__).parent))
@@ -52,6 +52,17 @@ def main(config):
             method = f"{method}_k{'all' if comm.k_receive is None else comm.k_receive}"
     agents = f"_n{config.env.n_agents}" if "n_agents" in config.env else ""
     run_name = f"{method}_{config.env.task}{agents}_s{config.seed}"
+    checkpointer = Checkpointer(logdir, config.checkpoint_minutes)
+    resumed = None
+    if config.resume:
+        final = logdir / "latest.pt"
+        saved = [checkpointer.load(), torch.load(final) if final.exists() else None]
+        saved = [state for state in saved if state is not None and "replay" in state]
+        if not saved:
+            raise FileNotFoundError(f"resume=True but {logdir} has no resumable checkpoint")
+        resumed = max(saved, key=lambda state: state["step"])
+    if resumed is not None:
+        run_name = f"{run_name}_from{resumed['step']}"
     writer = WandbLogger(
         exp_name=run_name,
         save_dir=str(logdir),
@@ -62,7 +73,6 @@ def main(config):
         config=OmegaConf.to_container(config, resolve=True),
     )
     logger = tools.Logger(logdir, writer)
-    checkpointer = Checkpointer(logdir, config.checkpoint_minutes)
 
     replay_buffer = Buffer(config.buffer)
 
@@ -75,15 +85,17 @@ def main(config):
         obs_space,
         act_space,
     ).to(config.device)
+    if resumed is not None:
+        agent.load_state_dict(resumed["agent_state_dict"])
+        tools.recursively_load_optim_state_dict(agent, resumed["optims_state_dict"])
+        agent._scheduler.load_state_dict(resumed["scheduler"])
+        replay_buffer.load_state_dict(resumed["replay"])
+        print(f"Resumed at step {resumed['step']} with {replay_buffer.count()} replayed steps.")
 
     policy_trainer = OnlineTrainer(config.trainer, replay_buffer, logger, logdir, train_envs, eval_envs, checkpointer)
     policy_trainer.begin(agent)
 
-    items_to_save = {
-        "agent_state_dict": agent.state_dict(),
-        "optims_state_dict": tools.recursively_collect_optim_state_dict(agent),
-    }
-    torch.save(items_to_save, logdir / "latest.pt")
+    torch.save(checkpoint_state(agent, replay_buffer, replay_buffer.count()), logdir / "latest.pt")
     writer.experiment.finish()
 
 

@@ -1,10 +1,11 @@
 import argparse
-import importlib
 import itertools
 import json
 
 import torch
 import vmas
+
+from co_imaginer.vmas_agents import scenario_module
 
 
 def comm_graph(pos: torch.Tensor, comm_range: float) -> torch.Tensor:
@@ -40,8 +41,9 @@ def rollout_positions(
     seed: int,
     scenario: str = "discovery",
 ) -> tuple[torch.Tensor, float]:
+    module = scenario_module(scenario)
     env = vmas.make_env(
-        scenario,
+        module.Scenario(),
         num_envs=n_envs,
         device="cpu",
         continuous_actions=True,
@@ -51,7 +53,6 @@ def rollout_positions(
     for agent in env.agents:
         agent.action._u_multiplier = speed
         agent.action._u_multiplier_tensor = None
-    module = importlib.import_module(f"vmas.scenarios.{scenario}")
     heuristic = module.HeuristicPolicy(continuous_action=True)
     generator = torch.Generator().manual_seed(seed)
     observations = env.reset()

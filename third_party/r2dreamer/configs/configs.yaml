@@ -10,6 +10,8 @@ seed: 0
 wandb_project: co-imaginer
 wandb_entity: uowaterloo-wmmal
 checkpoint_minutes: 30
+# True continues from logdir/latest.pt. Raise env.steps to train longer.
+resume: False
 deterministic_run: False
 device: 'cuda:0'
 
