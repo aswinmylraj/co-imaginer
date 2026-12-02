@@ -11,7 +11,7 @@ Dreamer methods train for 100,000 robot steps, which equals 25,000 simulation st
 | IPPO, 24K frames | 0.72 | 0.29 | 0.72 | 0.58 ± 0.24 |
 | IDreamer | 2.43 | 0.66 | 2.60 | 1.90 ± 1.08 |
 | CoDreamer, frozen, perfect links | 1.86 | 1.57 | 2.90 | 2.11 ± 0.70 |
-| CoDreamer, rebuilt, perfect links | 2.29 | 3.65 | 3.27 | 3.07 ± 0.70 |
+| CoDreamer, rebuilt, perfect links | AM, #33 | AM, #33 | AM, #33 | AM, #33 |
 | CoDreamer, frozen, realistic links | 1.99 | 2.28 | 1.08 | 1.78 ± 0.63 |
 | CoDreamer, rebuilt, realistic links | 1.39 | 2.22 | 1.96 | 1.86 ± 0.42 |
 | IPPO, 3M frames (reference) | 2.14 | 1.64 | 2.47 | 2.08 ± 0.42 |
@@ -20,7 +20,7 @@ A random policy scores between 0.08 and 0.13.
 
 ## Notes
 
-- **Rebuilt with perfect links:** AM trained and tested seeds 0 to 2 (#33).
+- **Rebuilt with perfect links:** AM trained and tested seeds 0 to 2. AM's results are in #33 and not repeated here.
 - **Seed 0, frozen with perfect links:** the team decided on 2 December to report the mean of two checkpoints, AM's (v0.0.1, 1.47) and TKBH's (24 Nov, 2.24). The value 1.86 pools their 512 test episodes (`eval/codreamer_frozen_perfect_n4_s0_mean.json`). TKBH's run used no torch.compile, sparse GATv2 and a 500K replay buffer, and took 7.7 hours. AM's run had 27.3 collisions per robot against 2.6 for TKBH's. Item 13 uses the same mean.
 - **IPPO budget:** 24,000 frames, which is 4 batches of 6,000. BenchMARL rounds the frame count up to whole batches, so the earlier 25,000-frame setting actually collected 30,000 frames. The 3M-frame runs show what IPPO reaches with 120 times more data.
 - **Realistic links:** trained from PR #29 at commit 6e894c2. AM rebased that commit as 9bdfa08 with identical code. The settings are k = 2, path-loss exponent 2 and fade 2 dB, with the k-nearest receive cap from the proposal.

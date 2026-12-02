@@ -7,9 +7,6 @@ codreamer,frozen,perfect,0,100000,25000,256,1.4746,1.3208,27.2773,,,see #33,AM,
 codreamer,frozen,perfect,0,100000,25000,256,2.2363,1.6359,2.5762,0.082,7.74,not recorded,TKBH,codreamer_vmas_discovery_n4_s0_tkbh
 codreamer,frozen,perfect,1,100000,25000,256,1.5723,1.2523,1.6738,0.0938,2.32,5508087,TKBH,codreamer_vmas_discovery_n4_s1_tkbh
 codreamer,frozen,perfect,2,100000,25000,256,2.9043,1.7827,2.9844,0.1211,2.31,5508087,TKBH,codreamer_vmas_discovery_n4_s2
-codreamer,rebuilt,perfect,0,100000,25000,256,2.2891,1.3794,6.3574,,,see #33,AM,
-codreamer,rebuilt,perfect,1,100000,25000,256,3.6484,1.8295,9.0137,,,see #33,AM,
-codreamer,rebuilt,perfect,2,100000,25000,256,3.2656,1.8221,2.9023,,,see #33,AM,
 codreamer,frozen,realistic,0,100000,25000,256,1.9922,1.4552,3.7246,0.082,1.37,6e894c2 (PR #29),TKBH,codreamer_realistic_vmas_discovery_n4_s0
 codreamer,frozen,realistic,1,100000,25000,256,2.2812,1.3192,3.8398,0.0938,1.36,6e894c2 (PR #29),TKBH,codreamer_realistic_vmas_discovery_n4_s1
 codreamer,frozen,realistic,2,100000,25000,256,1.0762,1.0276,1.209,0.1211,1.36,6e894c2 (PR #29),TKBH,codreamer_realistic_vmas_discovery_n4_s2
