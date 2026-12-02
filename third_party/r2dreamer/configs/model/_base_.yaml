@@ -15,7 +15,7 @@ comm:
   position_key: obs
   graph_mode: frozen
   # Links, PLAN.md item 9: perfect, or realistic (path-loss drops and a cap of
-  # k_receive neighbours). Realistic needs dense: True.
+  # k_receive neighbours). chooser: learned needs dense: False.
   links: perfect
   # Most neighbours a robot listens to, the k nearest whose messages arrive.
   # null means no cap. With 4 robots only 1 or 2 changes anything.
@@ -24,6 +24,17 @@ comm:
   # comm_range. Exponent 2 (free space) and fade 2 dB give 0.953 at comm_range / 2.
   path_loss_exponent: 2.0
   fade_db: 2.0
+  # logistic (Eq. 1, proposal) or gaussian (log-normal shadowing, Rappaport Sec. 4.9).
+  delivery: logistic
+  # True samples drops in imagination as on real data, False scales attention.
+  should_sample_imagined: False
+  # nearest: the k nearest delivered senders. learned: NeighbourChooser in graph.py.
+  chooser: nearest
+  chooser_units: 32
+  # Gumbel temperature, linear from start to end over anneal_updates updates.
+  temperature_start: 5.0
+  temperature_end: 0.5
+  anneal_updates: 25000
 
 act_entropy: 3e-4
 kl_free: 1.0

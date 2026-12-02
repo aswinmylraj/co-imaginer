@@ -12,6 +12,7 @@ from torch.optim.lr_scheduler import LambdaLR
 import networks
 import rssm
 from co_imaginer import evaluation
+from co_imaginer.graph import AgentGraph
 import tools
 from networks import Projector
 from optim import LaProp, clip_grad_agc_
@@ -230,6 +231,8 @@ class Dreamer(nn.Module):
             assert name_orig == name_new
             param_new.data = param_orig.data
             param_new.requires_grad_(False)
+        if self.rssm._chooser is not None:
+            self._frozen_rssm._chooser.temperature = self.rssm._chooser.temperature
 
         self._frozen_reward = copy.deepcopy(self.reward)
         for (name_orig, param_orig), (name_new, param_new) in zip(
@@ -313,7 +316,7 @@ class Dreamer(nn.Module):
         )
         # (B, F)
         feat = self._frozen_rssm.get_feat(stoch, deter)
-        action_dist = self._frozen_actor(feat, graph)
+        action_dist = self._frozen_actor(feat, self._frozen_rssm.choose(graph, deter))
         # (B, A)
         action = action_dist.mode if eval else action_dist.rsample()
         return action, TensorDict(
@@ -410,6 +413,7 @@ class Dreamer(nn.Module):
             self._optimizer.step()  # update params
             # optax.apply_if_finite leaves the inner state, step count included, untouched.
             self._scheduler.step()  # increment scheduler
+            self.rssm.anneal()
         self._optimizer.zero_grad(set_to_none=True)  # reset grads
         mets["opt/lr"] = self._scheduler.get_lr()[0]
         if self._log_grads:
@@ -450,6 +454,7 @@ class Dreamer(nn.Module):
         post_stoch, post_deter, post_logit = self.rssm.observe(
             embed, data["action"], initial, data["is_first"], positions, graph
         )
+        graph = self.rssm.choose(graph, post_deter)
         # (B, T, S, K)
         _, prior_logit = self.rssm.prior(post_deter, graph)
         dyn_loss, rep_loss = self.rssm.kl_loss(post_logit, prior_logit, self.kl_free)
@@ -531,15 +536,13 @@ class Dreamer(nn.Module):
         # matches the flattened (B*T) start states.
         # With realistic links, imagination uses the delivery-scaled graph at the
         # same positions instead of the sampled drops of the replayed step.
-        imag_start_graph = self.rssm.imagined(graph)
-        imag_feat, imag_action, imag_positions = self._imagine(start, self.imag_horizon + 1, imag_start_graph)
+        imag_start_graph = self._frozen_rssm.choose(self.rssm.imagined(graph), start[1])
+        imag_feat, imag_action, imag_graphs = self._imagine(start, self.imag_horizon + 1, imag_start_graph)
         imag_feat, imag_action = imag_feat.detach(), imag_action.detach()
         # The same frozen edges copied along the imagined-time axis, for heads that
         # see the whole (B*T, T_imag, F) trajectory at once.
-        if imag_positions is not None:
-            imag_graph = self.rssm.graph(
-                imag_positions.reshape(*graph.lead, *imag_positions.shape[1:]), imagined=True
-            )
+        if imag_graphs is not None:
+            imag_graph = AgentGraph.stack_steps(imag_graphs)
         elif graph is not None:
             imag_graph = imag_start_graph.repeat_steps(self.imag_horizon + 1)
         else:
@@ -637,7 +640,7 @@ class Dreamer(nn.Module):
         # (B, S, K), (B, D). `graph` is the frozen starting graph (CoDreamer) or None.
         feats = []
         actions = []
-        positions = []
+        graphs = []
         stoch, deter = start
         for _ in range(imag_horizon):
             # (B, F)
@@ -648,7 +651,7 @@ class Dreamer(nn.Module):
             feats.append(feat)
             actions.append(action)
             if self.is_graph_rebuilt:
-                positions.append(graph.positions.reshape(-1, 2))
+                graphs.append(graph)
                 stoch, deter, graph = self._frozen_rssm.img_step_rebuilt(
                     stoch, deter, action, self._locate, graph.lead
                 )
@@ -658,8 +661,7 @@ class Dreamer(nn.Module):
 
         # Stack along sequence dim T_imag.
         # (B, T_imag, F), (B, T_imag, A)
-        imag_positions = torch.stack(positions, dim=1) if positions else None
-        return torch.stack(feats, dim=1), torch.stack(actions, dim=1), imag_positions
+        return torch.stack(feats, dim=1), torch.stack(actions, dim=1), graphs or None
 
     def _locate(self, deter):
         return self._frozen_position(deter).mode()

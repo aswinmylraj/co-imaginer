@@ -50,6 +50,9 @@ class VmasAgents:
     def env_num(self) -> int:
         return self._num_worlds * self._n_agents
 
+    def render(self, world: int = 0) -> np.ndarray:
+        return self._env.render(mode="rgb_array", env_index=world)
+
     def _collisions(self) -> torch.Tensor:
         world = self._env.world
         counts = torch.zeros(self._num_worlds, self._n_agents, device=self._device)

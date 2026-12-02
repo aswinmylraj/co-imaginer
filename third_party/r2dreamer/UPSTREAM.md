@@ -40,6 +40,12 @@ Core training code and the DMC proprio and 12M configs only: `buffer.py`, `distr
   - `rssm.py`: `graph` builds sampled-drop graphs for real data and, with `imagined=True`, delivery-scaled graphs for imagination. `observe` takes the replayed graph so the posterior sees the same drops as the heads.
   - `dreamer.py`: imagination starts from `rssm.imagined(graph)`, and rebuilt imagination graphs use imagination links.
   - `train.py`: realistic runs get the suffix `_realistic`, for example `codreamer_rebuilt_realistic_<task>_n<robots>_s<seed>`.
+- Gathered links and learned chooser, off unless set in `model.comm`:
+  - `configs/model/_base_.yaml`: `comm.delivery` (`logistic` or `gaussian`), `comm.should_sample_imagined`, `comm.chooser` (`nearest` or `learned`), `comm.chooser_units` and the Gumbel temperature schedule.
+  - `rssm.py`: `choose` applies the learned receive cap from each robot's recurrent state in `obs_step` and `img_step_rebuilt`. `anneal` lowers the temperature after each update.
+  - `dreamer.py`: acting, the replayed graph and imagination use the chosen links. Rebuilt imagination stacks the graphs the rollout used.
+  - `configs/env/vmas_flocking.yaml`: VMAS Flocking with Discovery's training settings.
+  - `train.py`: run names add `_sampled`, `_learned` and `_k<k>` for those settings.
 
 ## How to revert CoDreamer
 - Turn it off without touching code: `model.comm.enabled=False`, the default. A test (`tests/test_rssm.py`) checks that the model is then identical to IDreamer, weight for weight.

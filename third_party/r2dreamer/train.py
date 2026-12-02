@@ -43,6 +43,13 @@ def main(config):
         method = "codreamer_rebuilt"
     if config.model.comm.enabled and config.model.comm.links == "realistic":
         method = f"{method}_realistic"
+        comm = config.model.comm
+        if comm.get("should_sample_imagined", False):
+            method = f"{method}_sampled"
+        if comm.get("chooser", "nearest") == "learned":
+            method = f"{method}_learned"
+        if comm.k_receive != 2:
+            method = f"{method}_k{'all' if comm.k_receive is None else comm.k_receive}"
     agents = f"_n{config.env.n_agents}" if "n_agents" in config.env else ""
     run_name = f"{method}_{config.env.task}{agents}_s{config.seed}"
     writer = WandbLogger(
