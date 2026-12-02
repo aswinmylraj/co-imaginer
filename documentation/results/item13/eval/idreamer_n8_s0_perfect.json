@@ -1,0 +1,43 @@
+{
+  "run_dir": "runs/release/idreamer_n8_s0",
+  "checkpoint": "runs/release/idreamer_n8_s0/latest.pt",
+  "communication": false,
+  "graph_mode": "frozen",
+  "links": "perfect",
+  "comm_range": 0.5,
+  "seed": 1000,
+  "worlds": 16,
+  "steps": 505,
+  "episodes": 80,
+  "return_mean": 4.081250190734863,
+  "return_std": 2.108678102493286,
+  "collisions_mean": 8.265625,
+  "windows": 816,
+  "frozen": {
+    "graph_f1": {
+      "15": 0.7087875685117148,
+      "30": 0.613673536146549,
+      "50": 0.6130602820860312
+    }
+  },
+  "world_model": {
+    "graph_f1": {
+      "15": 0.7729505100113336,
+      "30": 0.7290661990355107,
+      "50": 0.7171134487048977
+    },
+    "reward_error": {
+      "15": 0.09710811078548431,
+      "30": 0.077886201441288,
+      "50": 0.056196123361587524
+    },
+    "position_error": {
+      "15": 0.21071915328502655,
+      "30": 0.28923970460891724,
+      "50": 0.3286496102809906
+    },
+    "imagined_steps_per_second": 186861.08868322417
+  },
+  "wall_clock_seconds": 86.67466722699999,
+  "peak_gpu_memory_gb": 1.613341184
+}

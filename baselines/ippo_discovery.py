@@ -101,7 +101,7 @@ def build_experiment(args: argparse.Namespace, save_folder: Path) -> Experiment:
     experiment_config.evaluation_interval = args.eval_interval
     experiment_config.evaluation_episodes = 32
     experiment_config.render = False
-    experiment_config.loggers = ["csv", "tensorboard"]
+    experiment_config.loggers = ["csv"]
     experiment_config.save_folder = str(save_folder)
     experiment_config.checkpoint_interval = args.checkpoint_interval
     experiment_config.checkpoint_at_end = True

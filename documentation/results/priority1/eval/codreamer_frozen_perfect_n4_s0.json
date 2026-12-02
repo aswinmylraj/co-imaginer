@@ -1,18 +1,43 @@
 {
-  "checkpoint": "latest.pt",
-  "step": null,
-  "idreamer": {
-    "episodes": 256,
-    "return_mean": 2.2363,
-    "return_std": 1.6359,
-    "return_sem": 0.1022,
-    "collisions_per_robot": 2.5762
+  "run_dir": "runs/codreamer_full",
+  "checkpoint": "runs/codreamer_full/latest.pt",
+  "communication": true,
+  "graph_mode": "frozen",
+  "links": "perfect",
+  "comm_range": 0.5,
+  "seed": 1000,
+  "worlds": 64,
+  "steps": 404,
+  "episodes": 256,
+  "return_mean": 1.474609375,
+  "return_std": 1.3207848072052002,
+  "collisions_mean": 27.27734375,
+  "windows": 2624,
+  "frozen": {
+    "graph_f1": {
+      "15": 0.7990444908928038,
+      "30": 0.7399200617067527,
+      "50": 0.7089677376081561
+    }
   },
-  "random": {
-    "episodes": 256,
-    "return_mean": 0.082,
-    "return_std": 0.3148,
-    "return_sem": 0.0197,
-    "collisions_per_robot": 0.3379
-  }
+  "world_model": {
+    "graph_f1": {
+      "15": 0.8700610451465755,
+      "30": 0.8819423368740515,
+      "50": 0.903371547975377
+    },
+    "reward_error": {
+      "15": 0.033715661615133286,
+      "30": 0.025439364835619926,
+      "50": 0.014312557876110077
+    },
+    "position_error": {
+      "15": 0.15724048018455505,
+      "30": 0.22171606123447418,
+      "50": 0.3012882471084595
+    },
+    "imagined_steps_per_second": 190075.0789389366
+  },
+  "wall_clock_seconds": 10.649657511999976,
+  "peak_gpu_memory_gb": 2.4347264
 }
