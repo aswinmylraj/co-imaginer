@@ -1,0 +1,43 @@
+{
+  "run_dir": "runs_n8/idreamer/idreamer_s0",
+  "checkpoint": "runs_n8/idreamer/idreamer_s0/latest.pt",
+  "communication": false,
+  "graph_mode": "frozen",
+  "links": "perfect",
+  "comm_range": 0.5,
+  "seed": 1000,
+  "worlds": 64,
+  "steps": 404,
+  "episodes": 256,
+  "return_mean": 4.138671875,
+  "return_std": 2.093355417251587,
+  "collisions_mean": 8.927734375,
+  "windows": 2624,
+  "frozen": {
+    "graph_f1": {
+      "15": 0.7239507765059917,
+      "30": 0.6275646527294221,
+      "50": 0.6201854385164919
+    }
+  },
+  "world_model": {
+    "graph_f1": {
+      "15": 0.7795297017816267,
+      "30": 0.7365792109473575,
+      "50": 0.7154464091310178
+    },
+    "reward_error": {
+      "15": 0.10345064848661423,
+      "30": 0.07300432026386261,
+      "50": 0.04818016290664673
+    },
+    "position_error": {
+      "15": 0.21048106253147125,
+      "30": 0.2901454269886017,
+      "50": 0.3331206738948822
+    },
+    "imagined_steps_per_second": 243530.76350668524
+  },
+  "wall_clock_seconds": 15.56477091799752,
+  "peak_gpu_memory_gb": 4.7409536
+}
