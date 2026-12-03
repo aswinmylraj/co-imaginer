@@ -3,7 +3,7 @@ from torch import distributions as torchd
 from torch import nn
 
 import distributions as dists
-from co_imaginer.graph import AgentGraph, GraphLayer
+from co_imaginer.graph import AgentGraph, GraphLayer, links_from_config
 from networks import BlockLinear, LambdaLayer
 from tools import rpad, weight_init_
 
@@ -82,6 +82,10 @@ class RSSM(nn.Module):
         # CoDreamer switch. None keeps the IDreamer RSSM unchanged, so its weights
         # and random initialisation match the finished IDreamer runs exactly.
         self._comm = comm if comm is not None and bool(comm.enabled) else None
+        # Realistic links, PLAN.md item 9. None keeps perfect links.
+        self._links = None
+        if self._comm is not None:
+            self._links = links_from_config(self._comm)
         self._stoch = int(config.stoch)
         self._deter = int(config.deter)
         self._hidden = int(config.hidden)
@@ -155,24 +159,38 @@ class RSSM(nn.Module):
         stoch = torch.zeros(batch_size, self._stoch, self._discrete, dtype=torch.float32, device=self._device)
         return stoch, deter
 
-    def graph(self, positions):
+    def graph(self, positions, imagined=False):
         # Builds the communication graph from robot positions, or returns None
         # for IDreamer so callers can pass the result along without checking.
+        # imagined=True gives imagination links (attention scaled by delivery
+        # probability) instead of sampled drops. Same graph with perfect links.
         if self._comm is None:
             return None
-        return AgentGraph(positions, int(self._comm.n_agents), float(self._comm.comm_range))
+        links = self._links
+        if imagined and links is not None:
+            links = links.imagined()
+        return AgentGraph(positions, int(self._comm.n_agents), float(self._comm.comm_range), links)
 
-    def observe(self, embed, action, initial, reset, positions=None):
+    def imagined(self, graph):
+        # The imagination version of a real-data graph, at the same positions.
+        return None if graph is None else self.graph(graph.positions, imagined=True)
+
+    def observe(self, embed, action, initial, reset, positions=None, graph=None):
         """Posterior rollout using observations."""
-        # (B, T, E), (B, T, A), ((B, S, K), (B, D)) (B, T), positions (B, T, 2) or None
+        # (B, T, E), (B, T, A), ((B, S, K), (B, D)) (B, T), positions (B, T, 2) or None.
+        # graph: optional real graph with lead (B, T). Passing it makes the
+        # posterior see exactly the same dropped links as the heads.
         L = action.shape[1]
         stoch, deter = initial
         stochs, deters, logits = [], [], []
         for i in range(L):
             # The real graph at step i, built from where the robots actually were.
-            graph = self.graph(positions[:, i]) if self._comm is not None else None
+            if graph is not None:
+                step_graph = graph.step(i)
+            else:
+                step_graph = self.graph(positions[:, i]) if self._comm is not None else None
             # (B, S, K), (B, D), (B, S, K)
-            stoch, deter, logit = self.obs_step(stoch, deter, action[:, i], embed[:, i], reset[:, i], graph)
+            stoch, deter, logit = self.obs_step(stoch, deter, action[:, i], embed[:, i], reset[:, i], step_graph)
             stochs.append(stoch)
             deters.append(deter)
             logits.append(logit)
@@ -218,7 +236,7 @@ class RSSM(nn.Module):
 
     def img_step_rebuilt(self, stoch, deter, prev_action, locate, lead):
         deter = self._deter_net(stoch, deter, prev_action)
-        graph = self.graph(locate(deter).reshape(*lead, 2))
+        graph = self.graph(locate(deter).reshape(*lead, 2), imagined=True)
         stoch, _ = self.prior(deter, graph)
         return stoch, deter, graph
 

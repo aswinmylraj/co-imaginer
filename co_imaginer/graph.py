@@ -16,11 +16,87 @@
 # are the same as torch_geometric's GATv2Conv, which tests/test_graph.py checks.
 # The sparse path is kept and selected with dense=False (model.comm.dense).
 #
+# Realistic links (PLAN.md item 9, proposal Sec. Proposed Approach). A Links
+# object turns the perfect graph into a lossy one in two ways:
+#   delivery  each in-range message arrives with a probability that falls with
+#             distance (log-distance path loss, Eq. 1 in the proposal).
+#             On real data (acting and replayed steps) each link is sampled as
+#             delivered or dropped. In imagination nothing is sampled: the
+#             delivery probability scales the GATv2 attention weights instead.
+#   receive cap  each robot listens to at most k neighbours, the k nearest
+#             whose messages arrive.
+# links=None is the perfect graph, exactly as before.
+#
 # To undo: see "How to revert CoDreamer" in third_party/r2dreamer/UPSTREAM.md.
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+
 import torch
 import torch.nn.functional as F
 from torch import nn
 from torch_geometric.nn import GATv2Conv
+
+
+@dataclass(frozen=True)
+class Links:
+    # k_receive: most neighbours a robot listens to. None means no cap.
+    k_receive: int | None = 2
+    # Path-loss exponent eta. 2 is free space.
+    path_loss_exponent: float = 2.0
+    # s in dB: how gradually delivery falls off around the receiver threshold.
+    fade_db: float = 2.0
+    # True on real data (drops are sampled), False in imagination (attention is
+    # scaled by the delivery probability).
+    sample: bool = True
+
+    def imagined(self) -> "Links":
+        return replace(self, sample=False)
+
+
+def links_from_config(comm: Mapping) -> Links | None:
+    # model.comm.links: perfect or realistic. Realistic needs the dense layer,
+    # because only it can scale attention by the delivery probability.
+    mode = str(comm.get("links", "perfect"))
+    if mode == "perfect":
+        return None
+    if mode != "realistic":
+        raise ValueError("model.comm.links must be perfect or realistic")
+    if not bool(comm.get("dense", True)):
+        raise ValueError("model.comm.links=realistic needs model.comm.dense=True")
+    k = comm.get("k_receive", None)
+    return Links(
+        k_receive=None if k is None else int(k),
+        path_loss_exponent=float(comm.path_loss_exponent),
+        fade_db=float(comm.fade_db),
+    )
+
+
+def delivery_probability(
+    distance: torch.Tensor,
+    comm_range: float,
+    path_loss_exponent: float,
+    fade_db: float,
+) -> torch.Tensor:
+    # Eq. 1, proposal: p = sigmoid((P0 - 10 eta log10(d / d0) - P_th) / s).
+    # P_th is set to the received power at the communication range C, that is
+    # P_th = P0 - 10 eta log10(C / d0), so p = 0.5 at d = C and the equation
+    # reduces to p = sigmoid(-10 eta log10(d / C) / s). P0 and d0 cancel.
+    ratio = distance.clamp_min(1e-6) / comm_range
+    loss_db = 10.0 * path_loss_exponent * torch.log10(ratio)
+    return torch.sigmoid(-loss_db / fade_db)
+
+
+def receive_cap(
+    adjacency: torch.Tensor, distance: torch.Tensor, k: int | None
+) -> torch.Tensor:
+    # Proposal, receive capacity: each robot i keeps at most the k nearest
+    # senders j among adjacency[..., i, :]. With k or fewer senders, all stay.
+    if k is None:
+        return adjacency
+    ranked = distance.masked_fill(~adjacency, math.inf)
+    rank = ranked.argsort(dim=-1).argsort(dim=-1)
+    return adjacency & (rank < k)
 
 
 class AgentGraph:
@@ -28,11 +104,19 @@ class AgentGraph:
     # world: rows 0..N-1 are world 0, rows N..2N-1 are world 1, and so on. That is
     # the row order VmasAgents produces and the world-aligned replay sampler keeps.
     def __init__(
-        self, positions: torch.Tensor, n_agents: int, comm_range: float
+        self,
+        positions: torch.Tensor,
+        n_agents: int,
+        comm_range: float,
+        links: Links | None = None,
+        noise: torch.Tensor | None = None,
     ) -> None:
         # positions: (B, *rest, 2). "rest" is any extra axes such as time.
+        # noise: optional (G, N, N) uniform numbers that decide which links are
+        # delivered. Passing the same noise rebuilds the same drops (see step).
         self.n_agents = n_agents
         self.comm_range = comm_range
+        self.links = links
         self.positions = positions
         # Leading shape of every feature tensor this graph will be applied to.
         self.lead = positions.shape[:-1]
@@ -46,10 +130,52 @@ class AgentGraph:
         # Sec. 2.2.1, CoDreamer: an edge exists when the distance is at most C.
         # Robots never send to themselves through an edge.
         self.adjacency = (self.distance <= comm_range) & ~eye
+        # Log of the attention scale per (receiver, sender). None means no
+        # scaling (perfect links, or sampled drops).
+        self.log_delivery = None
+        self.noise = None
+        if links is not None:
+            self._apply_links(links, noise, eye)
         # Dense attention mask: real edges plus the self-loop GATv2Conv adds.
         self.mask = self.adjacency | eye
         self._edge_index = None
         self._edge_attr = None
+
+    def _apply_links(
+        self, links: Links, noise: torch.Tensor | None, eye: torch.Tensor
+    ) -> None:
+        delivery = delivery_probability(
+            self.distance, self.comm_range, links.path_loss_exponent, links.fade_db
+        )
+        if links.sample:
+            # Real data: each in-range link is delivered with probability p.
+            if noise is None:
+                noise = torch.rand_like(delivery)
+            self.noise = noise
+            self.adjacency = self.adjacency & (noise < delivery)
+        else:
+            # Imagination: p scales the attention weights. Adding log p to the
+            # score before the softmax gives alpha_ij proportional to
+            # p_ij exp(e_ij). The self-loop always arrives, so its log is 0.
+            self.log_delivery = torch.log(delivery).masked_fill(eye, 0.0)
+        self.adjacency = receive_cap(self.adjacency, self.distance, links.k_receive)
+
+    def step(self, index: int) -> "AgentGraph":
+        # The graph of time step `index` for a graph whose lead is (B, T). Uses
+        # the same drop noise, so it holds exactly the same delivered links.
+        noise = self.noise
+        if noise is not None:
+            worlds = self.lead[0] // self.n_agents
+            noise = noise.reshape(worlds, self.lead[1], *noise.shape[1:])[:, index]
+        return AgentGraph(
+            self.positions[:, index], self.n_agents, self.comm_range, self.links, noise
+        )
+
+    def imagined(self) -> "AgentGraph":
+        # The same positions with imagination links: no sampled drops, attention
+        # scaled by the delivery probability, same receive cap.
+        links = None if self.links is None else self.links.imagined()
+        return AgentGraph(self.positions, self.n_agents, self.comm_range, links)
 
     def _edges(self) -> None:
         # Sparse edge list for the PyG path, built only when asked for, because
@@ -115,7 +241,7 @@ class AgentGraph:
         # where CoDreamer keeps the starting graph for every imagined step.
         positions = self.positions.unsqueeze(-2)
         positions = positions.expand(*self.lead, steps, positions.shape[-1])
-        return AgentGraph(positions, self.n_agents, self.comm_range)
+        return AgentGraph(positions, self.n_agents, self.comm_range, self.links)
 
 
 class GraphLayer(nn.Module):
@@ -164,12 +290,16 @@ class GraphLayer(nn.Module):
         hidden = x_r.unsqueeze(2) + x_l.unsqueeze(1) + edge
         hidden = F.leaky_relu(hidden, conv.negative_slope)
         score = (hidden * conv.att.view(1, 1, 1, heads, channels)).sum(-1)
+        # The softmax runs in at least float32, also under bf16 autocast.
+        precise = torch.promote_types(score.dtype, torch.float32)
+        score = score.to(precise)
+        if graph.log_delivery is not None:
+            # Realistic links in imagination: alpha_ij proportional to p_ij exp(e_ij).
+            score = score + graph.log_delivery.to(precise).unsqueeze(-1)
         # Softmax over senders j that are in range of i, plus i itself. The
         # self-loop guarantees every row has at least one allowed sender.
         score = score.masked_fill(~graph.mask.unsqueeze(-1), float("-inf"))
-        # The softmax runs in at least float32, also under bf16 autocast.
-        precise = torch.promote_types(score.dtype, torch.float32)
-        alpha = torch.softmax(score.to(precise), dim=2).to(x_l.dtype)
+        alpha = torch.softmax(score, dim=2).to(x_l.dtype)
         alpha = F.dropout(alpha, p=conv.dropout, training=self.training)
         # Weighted sum of sender projections (G, N, H, C), heads concatenated.
         out = torch.einsum("gijh,gjhc->gihc", alpha, x_l)
@@ -186,6 +316,8 @@ class GraphLayer(nn.Module):
         nodes = graph.group(x)
         if self.dense:
             messages = self._dense_conv(nodes, graph)
+        elif graph.log_delivery is not None:
+            raise ValueError("realistic links in imagination need dense=True")
         else:
             # Original sparse path through torch_geometric's message passing.
             messages = self.conv(

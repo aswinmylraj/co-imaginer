@@ -35,10 +35,16 @@ Core training code and the DMC proprio and 12M configs only: `buffer.py`, `distr
   - `dreamer.py`: position head trained on real positions, imagination rebuilds the graph at every step, `graph_f1` scores imagined graphs against real ones at steps 1 to 15.
   - `trainer.py`: logs `train/graph_f1/step_<k>` at every log step.
   - `train.py`: runs are named `codreamer_rebuilt_<task>_n<robots>_s<seed>`.
+- Realistic links (PLAN item 9), off unless `model.comm.links=realistic`:
+  - `configs/model/_base_.yaml`: `comm.links` (`perfect` or `realistic`), `comm.k_receive`, `comm.path_loss_exponent` and `comm.fade_db`.
+  - `rssm.py`: `graph` builds sampled-drop graphs for real data and, with `imagined=True`, delivery-scaled graphs for imagination. `observe` takes the replayed graph so the posterior sees the same drops as the heads.
+  - `dreamer.py`: imagination starts from `rssm.imagined(graph)`, and rebuilt imagination graphs use imagination links.
+  - `train.py`: realistic runs get the suffix `_realistic`, for example `codreamer_rebuilt_realistic_<task>_n<robots>_s<seed>`.
 
 ## How to revert CoDreamer
 - Turn it off without touching code: `model.comm.enabled=False`, the default. A test (`tests/test_rssm.py`) checks that the model is then identical to IDreamer, weight for weight.
 - Remove it from the code: `git revert` the CoDreamer commits, or restore the files listed above from the `idreamer-vmas-fixes` branch with `git checkout idreamer-vmas-fixes -- <file>`. Then delete `co_imaginer/graph.py`, `tests/test_graph.py`, `tests/test_buffer.py` and `tests/test_rssm.py`, and set `pythonpath = ["."]` back in `pyproject.toml`.
+- Undo only realistic links: run with `model.comm.links=perfect` (the default, identical to before), or `git revert` the realistic links commit.
 - Undo only the dense GATv2 speed fix: run with `model.comm.dense=False` (sparse torch_geometric path, same weights and checkpoints), or `git revert` the dense GATv2 commit.
 - Every CoDreamer change in the code carries a comment that names CoDreamer, the graph or the comm switch, so `git grep -n -i "codreamer\|graph\|comm" third_party/r2dreamer` lists them.
 

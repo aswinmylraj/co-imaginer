@@ -41,6 +41,8 @@ def main(config):
         method = "codreamer"
     if config.model.comm.enabled and config.model.comm.graph_mode == "rebuilt":
         method = "codreamer_rebuilt"
+    if config.model.comm.enabled and config.model.comm.links == "realistic":
+        method = f"{method}_realistic"
     agents = f"_n{config.env.n_agents}" if "n_agents" in config.env else ""
     run_name = f"{method}_{config.env.task}{agents}_s{config.seed}"
     writer = WandbLogger(

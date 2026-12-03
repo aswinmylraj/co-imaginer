@@ -1,4 +1,5 @@
 import argparse
+import functools
 import json
 import sys
 import time
@@ -21,6 +22,7 @@ from co_imaginer.evaluation import (
     rollout,
     with_links,
 )
+from co_imaginer.graph import links_from_config
 from co_imaginer.vmas_agents import VmasAgents
 
 CHECKPOINT_NAMES = ("latest.pt", "checkpoint.pt")
@@ -88,8 +90,14 @@ def main(argv: list[str] | None = None) -> dict:
     comm = config.model.comm
     comm_range = float(comm.comm_range)
     graph_mode = args.graph_mode or str(comm.get("graph_mode", "frozen"))
+    links = LINK_MODELS[args.links]
+    if args.links == "realistic":
+        # Same path-loss constants and k as the run's config (or the defaults
+        # for runs trained with perfect links).
+        channel = links_from_config(OmegaConf.merge(comm, {"links": "realistic"}))
+        links = functools.partial(links, links=channel)
     for rssm in (agent.rssm, agent._frozen_rssm):
-        with_links(rssm, LINK_MODELS[args.links])
+        with_links(rssm, links)
     envs = VmasAgents(
         config.env.task.split("_", 1)[1],
         args.worlds,
