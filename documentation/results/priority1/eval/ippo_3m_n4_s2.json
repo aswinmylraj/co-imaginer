@@ -1,0 +1,28 @@
+{
+  "task": {
+    "max_steps": 100,
+    "n_agents": 4,
+    "n_targets": 7,
+    "lidar_range": 0.35,
+    "covering_range": 0.25,
+    "agents_per_target": 2,
+    "targets_respawn": true,
+    "shared_reward": true
+  },
+  "seed": 2,
+  "frames": 3000000,
+  "wall_clock_s": 3819.2750051021576,
+  "peak_gpu_mem_mb": 196.86767578125,
+  "random_policy": {
+    "episodes": 200,
+    "mean": 0.11499999463558197,
+    "std": 0.3498384356498718
+  },
+  "trained_policy": {
+    "episodes": 200,
+    "mean": 2.4649999141693115,
+    "std": 1.4454138278961182
+  },
+  "beats_random": true,
+  "folder": "runs/ippo_jz/3m/n4_s2/ippo_discovery_mlp__1e88d3d4_26_11_28-03_43_15"
+}

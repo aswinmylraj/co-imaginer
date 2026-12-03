@@ -1,0 +1,18 @@
+\begin{tabular}{lccccc}
+\hline
+Method & $n$ & Train hours & Train GPU GB & Imagined steps/s & Eval GPU GB \\
+\hline
+IPPO & 4 & 1.10 $\pm$ 0.04 & 0.21 $\pm$ 0.00 & -- & -- \\
+IDreamer & 4 & 5.46 $\pm$ 0.71 & 15.21 $\pm$ 1.88 & 177.2 $\pm$ 6.3k & 0.95 $\pm$ 0.10 \\
+Frozen, perfect & 4 & 3.19 $\pm$ 1.24 & 9.42 $\pm$ 0.19 & 183.2 $\pm$ 2.6k & 0.85 $\pm$ 0.03 \\
+Rebuilt, perfect & 4 & 2.30 $\pm$ 0.01 & 5.66 $\pm$ 0.36 & 134.9 $\pm$ 4.0k & 0.98 $\pm$ 0.06 \\
+Frozen, realistic & 4 & 1.36 $\pm$ 0.00 & 6.75 $\pm$ 0.03 & 140.5 $\pm$ 2.0k & 0.94 $\pm$ 0.08 \\
+Rebuilt, realistic & 4 & 1.44 $\pm$ 0.00 & 7.01 $\pm$ 0.02 & 137.2 $\pm$ 0.9k & 0.91 $\pm$ 0.06 \\
+IPPO & 8 & 0.65 $\pm$ 0.01 & 0.38 $\pm$ 0.00 & -- & -- \\
+IDreamer & 8 & 1.90 $\pm$ 0.00 & 10.02 $\pm$ 0.00 & 199.8 $\pm$ 14.7k & 1.57 $\pm$ 0.01 \\
+Frozen, perfect & 8 & 4.43 $\pm$ 0.01 & 14.23 $\pm$ 0.00 & 142.3 $\pm$ 0.3k & 1.58 $\pm$ 0.03 \\
+Rebuilt, perfect & 8 & 4.06 $\pm$ 0.01 & 15.52 $\pm$ 0.00 & 126.7 $\pm$ 3.0k & 1.53 $\pm$ 0.00 \\
+Frozen, realistic & 8 & 3.19 $\pm$ 0.03 & 12.27 $\pm$ 0.00 & 137.9 $\pm$ 5.8k & 1.67 $\pm$ 0.08 \\
+Rebuilt, realistic & 8 & 3.82 $\pm$ 0.00 & 13.16 $\pm$ 0.00 & 149.0 $\pm$ 3.0k & 1.67 $\pm$ 0.06 \\
+\hline
+\end{tabular}

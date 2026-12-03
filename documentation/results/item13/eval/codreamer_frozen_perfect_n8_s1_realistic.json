@@ -1,0 +1,43 @@
+{
+  "run_dir": "runs/release/codreamer_frozen_perfect_n8_s1",
+  "checkpoint": "runs/release/codreamer_frozen_perfect_n8_s1/latest.pt",
+  "communication": true,
+  "graph_mode": "frozen",
+  "links": "realistic",
+  "comm_range": 0.5,
+  "seed": 1000,
+  "worlds": 16,
+  "steps": 505,
+  "episodes": 80,
+  "return_mean": 2.8062500953674316,
+  "return_std": 1.7383428812026978,
+  "collisions_mean": 6.631249904632568,
+  "windows": 816,
+  "frozen": {
+    "graph_f1": {
+      "15": 0.7413590552154826,
+      "30": 0.6580680272108843,
+      "50": 0.6048937414700721
+    }
+  },
+  "world_model": {
+    "graph_f1": {
+      "15": 0.8341818579952921,
+      "30": 0.797398883918277,
+      "50": 0.7525907792737658
+    },
+    "reward_error": {
+      "15": 0.06109177693724632,
+      "30": 0.04584891349077225,
+      "50": 0.03846784681081772
+    },
+    "position_error": {
+      "15": 0.16925619542598724,
+      "30": 0.2182891070842743,
+      "50": 0.2813480496406555
+    },
+    "imagined_steps_per_second": 142008.95354705068
+  },
+  "wall_clock_seconds": 92.80932066899999,
+  "peak_gpu_memory_gb": 1.559581696
+}

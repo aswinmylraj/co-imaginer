@@ -41,6 +41,7 @@ def make_logger(config: DictConfig, run_dir: Path) -> WandbLogger:
         id=name,
         project=config.wandb_project,
         entity=config.wandb_entity,
+        resume="never",
         config=OmegaConf.to_container(config),
     )
 

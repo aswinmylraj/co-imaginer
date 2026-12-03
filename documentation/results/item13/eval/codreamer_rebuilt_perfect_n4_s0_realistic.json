@@ -1,0 +1,43 @@
+{
+  "run_dir": "runs/release/codreamer_rebuilt_perfect_n4_s0",
+  "checkpoint": "runs/release/codreamer_rebuilt_perfect_n4_s0/latest.pt",
+  "communication": true,
+  "graph_mode": "rebuilt",
+  "links": "realistic",
+  "comm_range": 0.5,
+  "seed": 1000,
+  "worlds": 16,
+  "steps": 505,
+  "episodes": 80,
+  "return_mean": 2.34375,
+  "return_std": 1.536216378211975,
+  "collisions_mean": 7.59375,
+  "windows": 816,
+  "frozen": {
+    "graph_f1": {
+      "15": 0.7871362940275651,
+      "30": 0.672698484505768,
+      "50": 0.6009954375777685
+    }
+  },
+  "world_model": {
+    "graph_f1": {
+      "15": 0.8720614828209765,
+      "30": 0.8448669201520913,
+      "50": 0.8141103233615771
+    },
+    "reward_error": {
+      "15": 0.03128621727228165,
+      "30": 0.03309903293848038,
+      "50": 0.028838301077485085
+    },
+    "position_error": {
+      "15": 0.19221407175064087,
+      "30": 0.2791452705860138,
+      "50": 0.35305100679397583
+    },
+    "imagined_steps_per_second": 138480.2385415784
+  },
+  "wall_clock_seconds": 49.88685105899992,
+  "peak_gpu_memory_gb": 0.914533888
+}

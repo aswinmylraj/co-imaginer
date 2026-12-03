@@ -17,6 +17,7 @@ from make_figures import (
     method_name,
     run_key,
     seeds_label,
+    select_runs,
 )
 
 
@@ -44,11 +45,30 @@ def test_method_name(comm: dict | None, expected: str) -> None:
         ("codreamer_vmas_discovery_n4_s0", ("codreamer", 4, 0)),
         ("codreamer_rebuilt_vmas_discovery_n8_s12", ("codreamer_rebuilt", 8, 12)),
         ("idreamer_vmas_discovery_n4_s2", ("idreamer", 4, 2)),
+        ("codreamer_vmas_discovery_n4_s1_tkbh", ("codreamer", 4, 1)),
         ("walker_s1", None),
     ],
 )
 def test_run_key(name: str, expected: tuple | None) -> None:
     assert run_key(name) == expected
+
+
+@pytest.mark.parametrize(
+    ("runs", "expected"),
+    [
+        ([("", []), ("_tkbh", [])], ""),
+        ([("_tkbh", []), ("", [])], ""),
+        ([("", ["overwritten"]), ("_tkbh", [])], "_tkbh"),
+        ([("", ["overwritten"])], None),
+    ],
+)
+def test_select_runs(runs: list, expected: str | None) -> None:
+    name = "codreamer_vmas_discovery_n4_s1"
+    stored = [{"name": name + suffix, "tags": tags} for suffix, tags in runs]
+    selected = select_runs(stored).get(("codreamer", 4, 1))
+    assert (selected and selected["name"]) == (
+        None if expected is None else name + expected
+    )
 
 
 @pytest.mark.parametrize(

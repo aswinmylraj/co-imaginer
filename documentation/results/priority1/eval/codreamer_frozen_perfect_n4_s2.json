@@ -1,0 +1,18 @@
+{
+  "checkpoint": "latest.pt",
+  "step": null,
+  "idreamer": {
+    "episodes": 256,
+    "return_mean": 2.9043,
+    "return_std": 1.7827,
+    "return_sem": 0.1114,
+    "collisions_per_robot": 2.9844
+  },
+  "random": {
+    "episodes": 256,
+    "return_mean": 0.1211,
+    "return_std": 0.3387,
+    "return_sem": 0.0212,
+    "collisions_per_robot": 0.2617
+  }
+}

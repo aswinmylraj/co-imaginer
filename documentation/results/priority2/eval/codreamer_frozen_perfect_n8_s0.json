@@ -1,0 +1,43 @@
+{
+  "run_dir": "runs_n8/frozen/frozen_s0",
+  "checkpoint": "runs_n8/frozen/frozen_s0/latest.pt",
+  "communication": true,
+  "graph_mode": "frozen",
+  "links": "perfect",
+  "comm_range": 0.5,
+  "seed": 1000,
+  "worlds": 64,
+  "steps": 404,
+  "episodes": 256,
+  "return_mean": 2.46484375,
+  "return_std": 1.5093246698379517,
+  "collisions_mean": 7.078125,
+  "windows": 2624,
+  "frozen": {
+    "graph_f1": {
+      "15": 0.5434433343797899,
+      "30": 0.44822180047858734,
+      "50": 0.4672622239928901
+    }
+  },
+  "world_model": {
+    "graph_f1": {
+      "15": 0.7539733178654292,
+      "30": 0.7076693531620336,
+      "50": 0.6758511560149195
+    },
+    "reward_error": {
+      "15": 0.06975376605987549,
+      "30": 0.05354979634284973,
+      "50": 0.034070950001478195
+    },
+    "position_error": {
+      "15": 0.18623459339141846,
+      "30": 0.25895756483078003,
+      "50": 0.3207508623600006
+    },
+    "imagined_steps_per_second": 176489.09755302686
+  },
+  "wall_clock_seconds": 18.3416632389999,
+  "peak_gpu_memory_gb": 4.779913728
+}
