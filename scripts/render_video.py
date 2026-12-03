@@ -1,5 +1,6 @@
 import argparse
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import av
@@ -11,7 +12,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 from evaluate import find_checkpoint, load_agent
 
-from co_imaginer.evaluation import AgentPolicy
+from co_imaginer.evaluation import AgentPolicy, Policy
 from co_imaginer.vmas_agents import VmasAgents
 
 
@@ -44,8 +45,42 @@ def write_video(frames: list[np.ndarray], path: Path, fps: int) -> None:
             container.mux(packet)
 
 
+class SeparateRng:
+    def __init__(self, seed: int, device: str) -> None:
+        self.device = torch.device(device)
+        outside = self._get()
+        torch.manual_seed(seed)
+        self.state = self._get()
+        self._set(outside)
+
+    def _get(self) -> tuple:
+        if self.device.type == "cuda":
+            return torch.get_rng_state(), torch.cuda.get_rng_state(self.device)
+        return (torch.get_rng_state(),)
+
+    def _set(self, state: tuple) -> None:
+        torch.set_rng_state(state[0])
+        if self.device.type == "cuda":
+            torch.cuda.set_rng_state(state[1], self.device)
+
+    def __call__(self, fn: Callable, *args):
+        outside = self._get()
+        self._set(self.state)
+        try:
+            return fn(*args)
+        finally:
+            self.state = self._get()
+            self._set(outside)
+
+
 @torch.no_grad()
-def record(agent, config, seed: int, steps: int, device: str) -> list[np.ndarray]:
+def record(
+    make_policy: Callable[[VmasAgents], Policy],
+    config,
+    seed: int,
+    steps: int,
+    device: str,
+) -> list[np.ndarray]:
     n_agents = int(config.env.n_agents)
     envs = VmasAgents(
         config.env.task.split("_", 1)[1],
@@ -56,14 +91,15 @@ def record(agent, config, seed: int, steps: int, device: str) -> list[np.ndarray
         device,
         **config.env.scenario_kwargs,
     )
-    policy = AgentPolicy(agent)
-    action = policy.reset(envs.env_num)
+    policy = make_policy(envs)
+    policy_rng = SeparateRng(seed, device)
+    action = policy_rng(policy.reset, envs.env_num)
     done = torch.ones(envs.env_num, dtype=torch.bool)
     frames = []
     for _ in range(steps):
         transition, done = envs.step(action, done)
         frames.append(envs.render())
-        action = policy(transition)
+        action = policy_rng(policy, transition)
     return frames
 
 
@@ -71,7 +107,9 @@ def main(argv: list[str] | None = None) -> Path:
     args = parse_args(argv)
     checkpoint = find_checkpoint(args.run_dir, args.checkpoint)
     agent, config = load_agent(args.run_dir, checkpoint, args.device)
-    frames = record(agent, config, args.seed, args.steps, args.device)
+    frames = record(
+        lambda envs: AgentPolicy(agent), config, args.seed, args.steps, args.device
+    )
     output = args.output or args.run_dir / f"video_seed{args.seed}.mp4"
     write_video(frames, output, args.fps)
     print(output)
