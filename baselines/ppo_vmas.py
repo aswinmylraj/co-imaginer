@@ -50,6 +50,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--eval-interval", type=int, default=120_000)
     parser.add_argument("--checkpoint-interval", type=int, default=600_000)
     parser.add_argument("--restore", type=Path)
+    parser.add_argument("--should-continue-training", action="store_true")
+    parser.add_argument(
+        "--should-use-tanh-normal", action=argparse.BooleanOptionalAction, default=True
+    )
     parser.add_argument("--test-worlds", type=int, default=64)
     parser.add_argument("--test-steps", type=int, default=405)
     parser.add_argument("--test-seed", type=int, default=1000)
@@ -166,9 +170,11 @@ def build_experiment(
     if args.restore is not None:
         experiment_config.restore_file = str(args.restore)
 
+    algorithm_config = ALGORITHMS[args.algorithm].get_from_yaml()
+    algorithm_config.use_tanh_normal = args.should_use_tanh_normal
     return Experiment(
         task=ScenarioTask(args.task.upper(), kwargs),
-        algorithm_config=ALGORITHMS[args.algorithm].get_from_yaml(),
+        algorithm_config=algorithm_config,
         model_config=MlpConfig.get_from_yaml(),
         critic_model_config=MlpConfig.get_from_yaml(),
         seed=args.seed,
@@ -203,7 +209,7 @@ def main() -> None:
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
     start = time.time()
-    if args.restore is None:
+    if args.restore is None or args.should_continue_training:
         experiment.run()
     wall_clock = time.time() - start
 
@@ -217,6 +223,7 @@ def main() -> None:
         "task_kwargs": kwargs,
         "seed": args.seed,
         "frames": args.frames,
+        "use_tanh_normal": args.should_use_tanh_normal,
         "restored_from": str(args.restore) if args.restore else None,
         "test": {k: test_setup[k] for k in ("worlds", "steps", "seed")},
         "wall_clock_s": wall_clock,
