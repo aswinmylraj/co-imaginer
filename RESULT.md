@@ -194,10 +194,10 @@ Tables give mean ± standard deviation over 3 seeds. A random policy scores $-0.
 | Method | Robots | Graph | Links | k | Test links | Return | Collisions | Score |
 |---|---|---|---|---|---|---|---|---|
 | IDreamer | 16 | none | none | none | none | -1.99 ± 0.66 | 28.3 ± 6.7 | -1.99 ± 0.66 |
-| CoDreamer | 16 | frozen | perfect | all | perfect | not tested | not tested | not tested |
+| CoDreamer | 16 | frozen | perfect | all | perfect | -0.84 ± 0.54 | 14.6 ± 5.1 | -0.84 ± 0.54 |
 | CoDreamer | 16 | frozen | perfect | all | realistic | -0.79 ± 0.53 | 14.4 ± 5.4 | -0.79 ± 0.53 |
 
-The realistic test uses Gaussian path loss with 3.6 dB shadowing and no receive cap.
+The realistic test uses Gaussian path loss with 3.6 dB shadowing and no receive cap. The perfect-link test ran on CPU because it needs more than the 8 GB of an RTX 4060.
 
 ## PPO baselines
 
@@ -230,7 +230,7 @@ Same formulas as Discovery.
 | Method | Test links | F1 15 | F1 30 | F1 50 | Frozen F1 | Reward error | Position error |
 |---|---|---|---|---|---|---|---|
 | IDreamer | none | 0.81 | 0.76 | 0.70 | 0.75 | 0.03 | 0.18 |
-| CoDreamer | perfect | not tested | not tested | not tested | not tested | not tested | not tested |
+| CoDreamer | perfect | 0.81 | 0.77 | 0.74 | 0.75 | 0.02 | 0.15 |
 | CoDreamer | realistic | 0.82 | 0.79 | 0.76 | 0.75 | 0.02 | 0.15 |
 
 ### Ours
