@@ -206,9 +206,9 @@ The realistic test uses Gaussian path loss with 3.6 dB shadowing and no receive 
 | IPPO | 16 | 384K | -8.92 ± 0.45 | 98.8 ± 4.5 | -8.92 ± 0.45 |
 | MAPPO | 16 | 384K | -9.02 ± 0.63 | 99.7 ± 6.4 | -9.02 ± 0.63 |
 | IPPO | 16 | 16M | -2.90 ± 0.32 | 37.7 ± 3.6 | -2.90 ± 0.32 |
-| MAPPO | 16 | 16M | -1.64, seed 1 only | 25.7, seed 1 only | -1.64, seed 1 only |
+| MAPPO | 16 | 16M | -2.39 ± 0.26 | 33.2 ± 2.5 | -2.39 ± 0.26 |
 
-Dreamer methods train on 100K robot steps. PPO robot steps are BenchMARL frames times robots: 24K and 1M frames. MAPPO seeds 0 and 2 at 1M frames diverged: the actor's pre-tanh mean saturated, the log-probability became infinite and the weights turned NaN. Both seeds are pending a rerun.
+Dreamer methods train on 100K robot steps. PPO robot steps are BenchMARL frames times robots: 24K and 1M frames. MAPPO at 1M frames uses a plain Gaussian policy (`--no-should-use-tanh-normal`), because the default tanh policy diverged to NaN in 2 of 3 seeds: its log-probability overflows once the actor's mean passes 7.25. IPPO and the 24K MAPPO rows use the default tanh policy.
 
 ## Ours
 
