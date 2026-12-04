@@ -40,6 +40,18 @@ Core training code and the DMC proprio and 12M configs only: `buffer.py`, `distr
   - `rssm.py`: `graph` builds sampled-drop graphs for real data and, with `imagined=True`, delivery-scaled graphs for imagination. `observe` takes the replayed graph so the posterior sees the same drops as the heads.
   - `dreamer.py`: imagination starts from `rssm.imagined(graph)`, and rebuilt imagination graphs use imagination links.
   - `train.py`: realistic runs get the suffix `_realistic`, for example `codreamer_rebuilt_realistic_<task>_n<robots>_s<seed>`.
+- Gathered links and learned chooser, off unless set in `model.comm`:
+  - `configs/model/_base_.yaml`: `comm.delivery` (`logistic` or `gaussian`), `comm.should_sample_imagined`, `comm.chooser` (`nearest` or `learned`), `comm.chooser_units` and the Gumbel temperature schedule.
+  - `rssm.py`: `choose` applies the learned receive cap from each robot's recurrent state in `obs_step` and `img_step_rebuilt`. `anneal` lowers the temperature after each update.
+  - `dreamer.py`: acting, the replayed graph and imagination use the chosen links. Rebuilt imagination stacks the graphs the rollout used.
+  - `configs/env/vmas_flocking.yaml`: VMAS Flocking with Discovery's training settings.
+  - `configs/env/vmas_moving_flocking.yaml`: Flocking without a target in a walled 1 m arena (`co_imaginer/moving_flocking.py`). Obstacles cross it at a random speed in `obstacle_speed_range`, turn with `turn_probability` per step, and `n_patrols` more slide along the walls. Hitting an obstacle costs the robot-robot collision reward.
+  - `train.py`: run names add `_sampled`, `_learned` and `_k<k>` for those settings.
+
+- Resume, off unless `resume=True`:
+  - `trainer.py`: `checkpoint_state` saves the step, weights, optimizers, learning-rate schedule and replay buffer in every checkpoint.
+  - `buffer.py`: `state_dict` drops the stored latents, which restart at zero, as in DreamerV3. `load_state_dict` restores the rest.
+  - `train.py`: with `resume=True`, training continues from the newer of `latest.pt` and `checkpoint.pt` in `logdir`, up to `env.steps`, and logs to W&B as `<run>_from<step>`.
 
 ## How to revert CoDreamer
 - Turn it off without touching code: `model.comm.enabled=False`, the default. A test (`tests/test_rssm.py`) checks that the model is then identical to IDreamer, weight for weight.

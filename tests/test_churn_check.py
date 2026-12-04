@@ -6,7 +6,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from churn_check import comm_graph, window_churn
+from churn_check import comm_graph, rollout_positions, window_churn
 
 
 @pytest.mark.parametrize(
@@ -34,3 +34,10 @@ def test_window_churn(edges: list, horizon: int, churn: float, f1: float) -> Non
     result = window_churn(torch.tensor(edges), horizon)
     assert result["edge_churn"] == pytest.approx(churn)
     assert result["frozen_graph_f1"] == pytest.approx(f1)
+
+
+@pytest.mark.parametrize("scenario", ["discovery", "flocking", "moving_flocking"])
+def test_rollout_positions(scenario: str) -> None:
+    positions, mean_speed = rollout_positions(4, "scripted", 1.0, 2, 3, 0, scenario)
+    assert positions.shape == (3, 2, 4, 2)
+    assert mean_speed > 0

@@ -3,7 +3,7 @@ from torch import distributions as torchd
 from torch import nn
 
 import distributions as dists
-from co_imaginer.graph import AgentGraph, GraphLayer, links_from_config
+from co_imaginer.graph import AgentGraph, GraphLayer, NeighbourChooser, links_from_config
 from networks import BlockLinear, LambdaLayer
 from tools import rpad, weight_init_
 
@@ -150,6 +150,15 @@ class RSSM(nn.Module):
             "img_net_lambda",
             LambdaLayer(lambda x: x.reshape(*x.shape[:-1], self._stoch, self._discrete)),
         )
+        self._chooser = None
+        if self._links is not None and self._links.chooser == "learned":
+            self._chooser = NeighbourChooser(
+                self._deter,
+                int(self._comm.chooser_units),
+                float(self._comm.temperature_start),
+                float(self._comm.temperature_end),
+                int(self._comm.anneal_updates),
+            )
         self.apply(weight_init_)
 
     def initial(self, batch_size):
@@ -170,6 +179,18 @@ class RSSM(nn.Module):
         if imagined and links is not None:
             links = links.imagined()
         return AgentGraph(positions, int(self._comm.n_agents), float(self._comm.comm_range), links)
+
+    def choose(self, graph, deter):
+        if graph is None or self._chooser is None:
+            return graph
+        nodes = graph.group(deter.reshape(*graph.lead, deter.shape[-1]))
+        return graph.choose(
+            self._chooser(nodes), self._links.k_receive, self._chooser.temperature, self._chooser.training
+        )
+
+    def anneal(self):
+        if self._chooser is not None:
+            self._chooser.anneal()
 
     def imagined(self, graph):
         # The imagination version of a real-data graph, at the same positions.
@@ -215,6 +236,7 @@ class RSSM(nn.Module):
         # (B, D + E)
         x = torch.cat([deter, embed], dim=-1)
         if self._comm is not None:
+            graph = self.choose(graph, deter)
             # (B, D + E) -> (B, D + E + U): append the message from neighbours.
             x = self._obs_message(x, graph)
         # (B, S, K)
@@ -237,6 +259,7 @@ class RSSM(nn.Module):
     def img_step_rebuilt(self, stoch, deter, prev_action, locate, lead):
         deter = self._deter_net(stoch, deter, prev_action)
         graph = self.graph(locate(deter).reshape(*lead, 2), imagined=True)
+        graph = self.choose(graph, deter)
         stoch, _ = self.prior(deter, graph)
         return stoch, deter, graph
 
