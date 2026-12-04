@@ -49,6 +49,17 @@ Tables give mean ± standard deviation of $\bar{R}$, $\bar{K}$ and $S$ over 3 se
 
 The realistic test uses Gaussian path loss with 3.6 dB shadowing and no receive cap.
 
+## PPO baselines
+
+| Method | Robots | Robot steps | Return | Collisions | Score |
+|---|---|---|---|---|---|
+| IPPO | 8 | 192K | 0.92 ± 0.34 | 2.0 ± 1.8 | 0.92 ± 0.34 |
+| MAPPO | 8 | 192K | 1.07 ± 0.47 | 2.9 ± 2.1 | 1.07 ± 0.47 |
+| IPPO | 8 | 24M | 4.66 ± 0.68 | 4.6 ± 0.8 | 4.66 ± 0.68 |
+| MAPPO | 8 | 24M | 6.15 ± 0.82 | 3.7 ± 0.5 | 6.15 ± 0.82 |
+
+Dreamer methods train on 100K robot steps. PPO robot steps are BenchMARL frames times robots: 24K and 3M frames. PPO uses BenchMARL 1.5.2 defaults and is tested through the same pipeline as the Dreamer methods (`baselines/ppo_vmas.py`).
+
 ## Ours
 
 | Robots | Graph | Links | k | Chooser | Test links | Return | Collisions | Score |
@@ -187,6 +198,17 @@ Tables give mean ± standard deviation over 3 seeds. A random policy scores $-0.
 | CoDreamer | 16 | frozen | perfect | all | realistic | -0.79 ± 0.53 | 14.4 ± 5.4 | -0.79 ± 0.53 |
 
 The realistic test uses Gaussian path loss with 3.6 dB shadowing and no receive cap.
+
+## PPO baselines
+
+| Method | Robots | Robot steps | Return | Collisions | Score |
+|---|---|---|---|---|---|
+| IPPO | 16 | 384K | -8.92 ± 0.45 | 98.8 ± 4.5 | -8.92 ± 0.45 |
+| MAPPO | 16 | 384K | -9.02 ± 0.63 | 99.7 ± 6.4 | -9.02 ± 0.63 |
+| IPPO | 16 | 16M | -2.90 ± 0.32 | 37.7 ± 3.6 | -2.90 ± 0.32 |
+| MAPPO | 16 | 16M | -1.64, seed 1 only | 25.7, seed 1 only | -1.64, seed 1 only |
+
+Dreamer methods train on 100K robot steps. PPO robot steps are BenchMARL frames times robots: 24K and 1M frames. MAPPO seeds 0 and 2 at 1M frames diverged: the actor's pre-tanh mean saturated, the log-probability became infinite and the weights turned NaN. Both seeds are pending a rerun.
 
 ## Ours
 
