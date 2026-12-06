@@ -267,3 +267,53 @@ Each baseline seed trained alone on one GPU, so its cost is $P \cdot H$ without 
 | rebuilt | realistic | 4 | nearest | RTX A5000 | 0.27 | 4.34 | 0.39 |
 | rebuilt | realistic | all | none | RTX A5000 | 0.27 | 4.69 | 0.42 |
 | rebuilt | realistic | 2 | learned | RTX A5000 | 0.27 | 5.72 | 0.51 |
+
+
+# Speed and inference on one GPU
+
+All rows ran one at a time on one RunPod RTX A5000 (24 GB, driver 595.112.07) on 6 Dec, at commit 1ea1a0e, seed 0 of each method. Dreamer checkpoints are the ones in the tables above. IPPO and MAPPO are the 24M and 16M robot-step runs, MAPPO Flocking with the Gaussian policy.
+
+$$\text{IPS} = \frac{W N (H - 1)}{t}$$
+
+- IPS: imagined steps per second
+- $W$: imagination windows, 2,624 from 64 worlds over 405 steps
+- $N$: robots
+- $H$: imagined steps per window, 50. Step 1 is a warm-up and is not timed.
+- $t$: seconds for steps 2 to $H$, with the GPU synchronized before and after
+
+Inference time is one policy call for one world of $N$ robots, from observation to action, with the GPU synchronized before and after and the simulator excluded. The first 10 calls are a warm-up. The median and 95th percentile come from the other 395 calls. Dreamer methods run the encoder, one RSSM step with messages and the actor. IPPO and MAPPO run the actor network.
+
+Peak GPU memory is not reported here. The evaluation holds every imagination window at once, so its peak measures the test harness, not the model.
+
+## Discovery, 8 robots
+
+| Method | Imagined steps per second | Inference median (ms) | Inference p95 (ms) |
+|---|---|---|---|
+| IDreamer | 506K | 3.88 | 4.52 |
+| CoDreamer | 369K | 5.86 | 7.08 |
+| Ours, rebuilt, perfect, all senders | 360K | 6.28 | 7.34 |
+| Ours, frozen, realistic, k = 2, nearest | 385K | 7.12 | 8.58 |
+| Ours, rebuilt, realistic, k = 1, nearest | 381K | 6.80 | 7.96 |
+| Ours, rebuilt, realistic, k = 2, nearest | 373K | 7.14 | 8.25 |
+| Ours, rebuilt, realistic, k = 4, nearest | 361K | 7.24 | 8.97 |
+| Ours, rebuilt, realistic, all senders | 345K | 6.58 | 7.05 |
+| Ours, rebuilt, realistic, k = 2, learned | 375K | 7.51 | 7.91 |
+| IPPO | none | 1.54 | 1.64 |
+| MAPPO | none | 1.48 | 1.58 |
+
+## Flocking with moving obstacles, 16 robots
+
+| Method | Imagined steps per second | Inference median (ms) | Inference p95 (ms) |
+|---|---|---|---|
+| IDreamer | 518K | 3.82 | 4.08 |
+| CoDreamer | 344K | 6.12 | 6.63 |
+| Ours, frozen, realistic, k = 2, nearest | 396K | 6.71 | 7.27 |
+| Ours, rebuilt, realistic, k = 1, nearest | 385K | 6.80 | 7.35 |
+| Ours, rebuilt, realistic, k = 2, nearest | 379K | 6.88 | 7.52 |
+| Ours, rebuilt, realistic, k = 4, nearest | 365K | 6.72 | 7.30 |
+| Ours, rebuilt, realistic, all senders | 305K | 6.50 | 7.53 |
+| Ours, rebuilt, realistic, k = 2, learned | 380K | 7.75 | 9.08 |
+| IPPO | none | 1.61 | 1.87 |
+| MAPPO | none | 1.08 | 1.37 |
+
+Each row is one seed and one timing run. Run-to-run timing noise was not measured, so a difference of a few percent between two rows is not evidence that one method is faster.
