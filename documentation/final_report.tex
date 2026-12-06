@@ -23,9 +23,33 @@
 
 \maketitle
 
-\section{Introduction and Related Work}
+\begin{abstract}
+Robot teams communicate over radios that drop packets at long range and limit how many messages each robot can process. CoDreamer extends the DreamerV3 world model to teams with graph attention messages, but it freezes the communication graph during imagination and treats every link within range as perfect. We rebuild the graph at every imagined step from positions the world model predicts, drop messages with a log-normal shadowing model, and let each robot hear at most $k$ neighbours chosen by a scorer trained end to end with Gumbel top-$k$. We evaluate on VMAS Discovery with 8 robots and on Flocking with moving obstacles and 16 robots, against CoDreamer, IDreamer, IPPO and MAPPO, with three seeds each. Under realistic links, hearing two learned neighbours beats CoDreamer on both tasks, with a return of $-0.34$ against $-0.79$ on Flocking and 4.24 against 2.89 on Discovery. On Flocking it matches hearing every neighbour and imagines 25\% more steps per second. A graph rebuilt from predicted positions is more accurate than the frozen one, with an F1 of 0.76 against 0.62 after 50 imagined steps on Flocking, but it does not raise return on its own.
+\end{abstract}
 
-\section{Methodology}
+\section{Introduction and Related Work}
+Robot teams coordinate over short-range radios with little capacity. Crazyswarm flies 49 nano-quadcopters over radios that carry at most 2~Mbit/s in 32-byte packets~\cite{preiss2017crazyswarm}. In the DARPA SubT Finals, robots kept only intermittent links to their base station~\cite{saboia2022achord}. Who can talk to whom changes as robots move, links fail more often at longer range, and each robot can process only a few messages per step.
+
+World models are a sample-efficient way to learn control. DreamerV3 learns a model of its environment and trains its policy on imagined rollouts, and one configuration masters more than 150 tasks~\cite{hafner2025nature}. CoDreamer~\cite{toledo2024codreamer} extends DreamerV3 to teams, passing GATv2 messages over a graph of robots within communication range. It makes two assumptions that real radios break. It reuses the graph of the first imagined step for every later step, so imagined messages travel over links that no longer exist and miss links that have formed. It also treats every link within range as perfect, so each robot hears every neighbour and the incoming data grows with team density.
+
+We remove both assumptions. Our world model predicts where every robot will be, rebuilds the graph at every imagined step, drops messages with a probability that grows with distance, and lets each robot hear at most $k$ neighbours, chosen by a learned scorer. Under realistic links, hearing two learned neighbours beats CoDreamer on both of our tasks: $-0.34$ against $-0.79$ on Flocking with 16 robots, and 4.24 against 2.89 on Discovery with 8 robots. On Flocking it matches a variant that hears every delivered neighbour while hearing at most 2 of up to 15. A more accurate imagined graph, by contrast, did not raise return on its own.
+
+Our contributions are:
+\begin{enumerate}
+\item A multi-robot world model that rebuilds its communication graph at every imagined step, with distance-based packet drops and a receive cap of $k$ neighbours.
+\item A learned chooser that picks which $k$ neighbours to hear, trained end to end with Gumbel top-$k$ and a straight-through weight.
+\item An evaluation on two VMAS tasks with 8 and 16 robots, against CoDreamer, IDreamer, IPPO and MAPPO, covering return, graph accuracy up to 50 imagined steps and cost on one GPU\@. It shows that learned capped links beat CoDreamer, while a more accurate graph alone does not raise return.
+\end{enumerate}
+Section~\ref{sec:method} describes the method, Section~\ref{sec:setup} the experiments, Section~\ref{sec:results} the results and Section~\ref{sec:conclusion} concludes.
+
+\subsection{Related work}
+\textbf{Multi-agent world models.} Most multi-agent world models let every agent draw on every other agent. MAMBA uses a transformer communication block~\cite{egorov2022mamba}, MARIE aggregates all agents with a Perceiver~\cite{zhang2025marie} and DIMA models agents one after another with a diffusion-inspired world model~\cite{zhang2025dima}. MA-Dreamer trains with a shared global model and sends a few discrete symbols at execution~\cite{lobos2022madreamer}, and Dreamer-CPC learns messages from latent states~\cite{takayama2026dreamercpc}. None of them models range, packet loss or receive capacity. CoDreamer is the only one with a distance-based graph, and it freezes that graph during imagination. Song and Cai show that graph world models need edges that change when the structure evolves~\cite{song2026gwm}, but they do not study multi-robot control.
+
+\textbf{Learned and selective communication.} Model-free multi-agent methods already learn whom to talk to. ATOC learns when to start communicating and with which agents~\cite{jiang2018atoc}, and TarMAC directs each message by attention over message signatures~\cite{das2019tarmac}. For robot teams, MAGAT weighs neighbours' messages with key and query attention and stays effective under bandwidth limits~\cite{li2021magat}, and Decision Causal Communication keeps a neighbour only when it changes the agent's decision~\cite{ma2022dcc}. All of these select among real messages. Our chooser selects inside imagination, where the chosen senders also shape the predicted future that the policy learns from.
+
+\textbf{Communication-aware robot teams.} Tolstaya et al.\ learn to route data through robot teams under a path-loss link model~\cite{tolstaya2021connectivity}, and ACHORD coordinates robots through intermittent connectivity in the field~\cite{saboia2022achord}. These works plan communication directly. We instead build the link model into a world model, so the policy learns from imagined futures in which messages are lost.
+
+\section{Methodology}\label{sec:method}
 
 \begin{figure*}[t]
 \centering
@@ -98,11 +122,180 @@ where $\sg$ stops the gradient. The forward value of $w_{ij}$ is 1, so the messa
 
 Our implementation scores all pairs of robots in one batched operation. A deployed robot would first need each neighbour's key $W_k h^j$, 32 numbers per neighbour, before it could choose. We did not test this decentralised version.
 
-\section{Experimental Setup}
+\section{Experimental Setup}\label{sec:setup}
 
-\section{Results and Discussion}
+\subsection{Tasks}
+Both tasks run in VMAS~\cite{bettini2022vmas}, a vectorised simulator of holonomic robots. Robots have a radius of \SI{0.05}{\meter}, move in a \SI{2}{\meter} by \SI{2}{\meter} arena and reach about \SI{0.3}{\meter\per\second} at full thrust. Episodes last 100 steps of \SI{0.1}{\second}. Each robot observes its own position, its velocity and a LIDAR scan. The LIDAR does not detect robots, so a robot learns where its teammates are only through messages.
 
-\section{Conclusion}
+\textbf{Discovery, 8 robots.} Seven targets are scattered in the arena. A target counts as covered when at least two robots are within \SI{0.25}{\meter} of it, and it then respawns elsewhere. The LIDAR has 15 rays with a range of \SI{0.35}{\meter} and detects targets only. All robots share the reward
+\begin{equation}
+r_t = \frac{c}{2} \sum_{k \in \mathcal M_t} n_{k,t},
+\label{eq:discovery_reward}
+\end{equation}
+where $\mathcal M_t$ is the set of covered targets, $n_{k,t}$ is the number of robots within range of target $k$ and $c = 1$, so a target covered by exactly two robots adds 1. The task needs coordination, because two robots must agree on which target to cover together.
+
+\textbf{Flocking with moving obstacles, 16 robots.} We modify the VMAS Flocking task to make the graph change faster. We remove the target that the flock follows and add nine moving obstacles. Five move freely at a random speed between \SI{0.1}{\meter\per\second} and \SI{0.3}{\meter\per\second}, turn to a random heading with probability 0.02 per step and bounce off the walls. Four patrol along the walls. The LIDAR has 12 rays and detects obstacles only. Each robot earns
+\begin{gather}
+r_{i,t} = \big(\Phi_{i,t-1} - \Phi_{i,t}\big) + \beta \big(K^{\mathrm{rr}}_{i,t} + K^{\mathrm{ro}}_{i,t}\big), \label{eq:flocking_reward}\\
+\Phi_{i,t} = \frac{1}{N-1} \sum_{j \neq i} {\big( \lVert p_{i,t} - p_{j,t} \rVert - d^{*} \big)}^2, \nonumber
+\end{gather}
+where $\Phi_{i,t}$ is the spacing error of robot $i$ against the desired gap $d^{*} = \SI{0.1}{\meter}$, $K^{\mathrm{rr}}_{i,t}$ and $K^{\mathrm{ro}}_{i,t}$ count the robots and obstacles touching robot $i$, and $\beta = -0.1$. The spacing term sums to the total drop in spacing error over an episode, which is small, so every contact matters and every method we test has a negative return. A random policy scores $-0.59$.
+
+For both tasks the return $R$ is the summed reward of an episode averaged over robots, and the collision count $K$ is the number of robot-to-robot contacts per robot per episode.
+
+\subsection{Communication setting}
+We fix the communication range at $C = \SI{0.5}{\meter}$ for every method and seed. Before training on each task, we checked that the graph changes often enough within the imagination horizon to matter. With the scripted VMAS policy, 21\% of the links within range change within 15 steps on Discovery with 8 robots, and 26\% on Flocking with 16 robots. The graph changes at least once in 73\% and 98\% of 15-step windows. Both are above the 10\% threshold we set in the proposal. We chose \SI{0.5}{\meter} over the Discovery default of \SI{0.35}{\meter} because, with 8 robots acting at random, it raises the mean number of neighbours per robot from 0.46 to 0.94 and gives message passing more to do.
+
+\subsection{Methods}
+\textbf{IDreamer} gives each robot a DreamerV3 world model with shared weights and no messages. \textbf{CoDreamer} adds GATv2 messages over a frozen graph with perfect links. No public code exists, so we reimplemented it from the paper~\cite{toledo2024codreamer}. Our variants rebuild the graph or keep it frozen, use realistic links, and cap the senders at $k \in \{1, 2, 4\}$ nearest, at $k = 2$ learned, or not at all. On Discovery we also train the rebuilt graph with perfect links, which completes the two-by-two ablation of graph and links. All Dreamer methods build on the DreamerV3 path of the R2-Dreamer code~\cite{morihira2026r2dreamer} with its 12M configuration.
+
+\textbf{IPPO}~\cite{dewitt2020ippo} and \textbf{MAPPO}~\cite{yu2022mappo} are model-free baselines from BenchMARL~\cite{bettini2023benchmarl} with its default hyperparameters. The IPPO critic sees only each robot's own observation, and the MAPPO critic sees the observations of all robots. Neither sends messages. We count data in robot steps, so one simulator step of $N$ robots is $N$ robot steps. Every Dreamer method trains on 100K robot steps. PPO trains at two budgets: a matched budget of 192K robot steps on Discovery and 384K on Flocking, and a long budget of 24M and 16M. MAPPO on Flocking at the long budget uses a plain Gaussian policy, because the default tanh-squashed policy diverged in two of three seeds.
+
+\begin{table}[t]
+\centering
+\caption{Hyperparameters shared by all Dreamer methods unless stated\label{tab:hyperparameters}}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Setting & Value \\
+\midrule
+Model & DreamerV3, 12M configuration \\
+Memory $h$ and state $z$ & 2,048 units and $32 \times 16$ \\
+Imagination horizon $H$ & 15 \\
+Training data & 100K robot steps \\
+Train ratio and batch & 512 and $16 \times 64$ \\
+GATv2 heads and message width & 4 and 256 \\
+Communication range $C$ & \SI{0.5}{\meter} \\
+Path-loss exponent $\eta$ and fade $\sigma$ & 2 and \SI{3.6}{\deci\bel} \\
+Receive cap $k$ & 1, 2, 4 or none \\
+Chooser key width $d_k$ & 32 \\
+Gumbel temperature $T$ & 5 to 0.5 over 25K updates \\
+Seeds and test episodes per seed & 3 and 256 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Training and evaluation}
+Table~\ref{tab:hyperparameters} lists the settings. Every method trains with three seeds. We test each seed on 256 episodes from 64 parallel worlds with a fixed test seed. All our variants are tested under realistic links. CoDreamer is tested under both perfect and realistic links, which shows how much perfect-link training overstates deployment. We report the mean and sample standard deviation over the three seeds. With three seeds we do not report the interquartile mean with bootstrap intervals that the proposal planned.
+
+We measure five things.
+\begin{itemize}
+\item Return and robot-to-robot collisions per episode.
+\item Graph F1 at $h = 15$, 30 and 50 imagined steps. It compares the graph built from predicted positions with the true graph. The frozen F1 compares the start graph with the same true graph.
+\item Reward error and position error after 15 imagined steps.
+\item Imagined steps per second and inference time per control step, for seed 0 of every method on one RTX A5000, run one at a time.
+\item Training hours.
+\end{itemize}
+
+\section{Results and Discussion}\label{sec:results}
+
+\begin{table}[t]
+\centering
+\caption{Discovery with 8 robots. Mean and standard deviation over 3 seeds of 256 test episodes. Our variants and CoDreamer are tested under realistic links unless marked perfect. Bold marks the best Dreamer result.\label{tab:discovery}}
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Method & Return $\uparrow$ & Collisions $\downarrow$ \\
+\midrule
+IDreamer & $3.90 \pm 0.23$ & $10.7 \pm 8.2$ \\
+CoDreamer, perfect test & $2.94 \pm 0.54$ & $16.5 \pm 17.1$ \\
+CoDreamer & $2.89 \pm 0.35$ & $16.7 \pm 16.6$ \\
+\midrule
+Ours, rebuilt, perfect, all senders & $3.19 \pm 1.35$ & $10.8 \pm 0.3$ \\
+Ours, frozen, nearest $k = 2$ & $\mathbf{4.93 \pm 0.96}$ & $9.6 \pm 2.0$ \\
+Ours, rebuilt, nearest $k = 1$ & $3.97 \pm 1.07$ & $6.6 \pm 0.8$ \\
+Ours, rebuilt, nearest $k = 2$ & $4.42 \pm 1.35$ & $6.5 \pm 2.5$ \\
+Ours, rebuilt, nearest $k = 4$ & $3.48 \pm 0.32$ & $10.2 \pm 5.3$ \\
+Ours, rebuilt, all senders & $3.68 \pm 0.88$ & $15.8 \pm 5.8$ \\
+Ours, rebuilt, learned $k = 2$ & $4.24 \pm 1.01$ & $\mathbf{4.4 \pm 0.7}$ \\
+\midrule
+IPPO, 192K robot steps & $0.92 \pm 0.34$ & $2.0 \pm 1.8$ \\
+MAPPO, 192K robot steps & $1.07 \pm 0.47$ & $2.9 \pm 2.1$ \\
+IPPO, 24M robot steps & $4.66 \pm 0.68$ & $4.6 \pm 0.8$ \\
+MAPPO, 24M robot steps & $6.15 \pm 0.82$ & $3.7 \pm 0.5$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Flocking with moving obstacles and 16 robots, in the same format as Table~\ref{tab:discovery}. A random policy scores $-0.59$.\label{tab:flocking}}
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Method & Return $\uparrow$ & Collisions $\downarrow$ \\
+\midrule
+IDreamer & $-1.99 \pm 0.66$ & $28.3 \pm 6.7$ \\
+CoDreamer, perfect test & $-0.84 \pm 0.54$ & $14.6 \pm 5.1$ \\
+CoDreamer & $-0.79 \pm 0.53$ & $14.4 \pm 5.4$ \\
+\midrule
+Ours, frozen, nearest $k = 2$ & $-0.98 \pm 0.22$ & $17.0 \pm 2.1$ \\
+Ours, rebuilt, nearest $k = 1$ & $-1.36 \pm 0.30$ & $19.0 \pm 7.1$ \\
+Ours, rebuilt, nearest $k = 2$ & $-1.14 \pm 0.57$ & $17.0 \pm 7.3$ \\
+Ours, rebuilt, nearest $k = 4$ & $-1.17 \pm 0.90$ & $19.9 \pm 10.2$ \\
+Ours, rebuilt, all senders & $\mathbf{-0.27 \pm 0.29}$ & $\mathbf{7.9 \pm 0.5}$ \\
+Ours, rebuilt, learned $k = 2$ & $-0.34 \pm 0.21$ & $9.4 \pm 2.4$ \\
+\midrule
+IPPO, 384K robot steps & $-8.92 \pm 0.45$ & $98.8 \pm 4.5$ \\
+MAPPO, 384K robot steps & $-9.02 \pm 0.63$ & $99.7 \pm 6.4$ \\
+IPPO, 16M robot steps & $-2.90 \pm 0.32$ & $37.7 \pm 3.6$ \\
+MAPPO, 16M robot steps & $-2.39 \pm 0.26$ & $33.2 \pm 2.5$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Learned, capped links beat CoDreamer}
+Tables~\ref{tab:discovery} and~\ref{tab:flocking} give the main results. Under realistic links, the learned chooser with $k = 2$ beats CoDreamer on both tasks. On Flocking it scores $-0.34 \pm 0.21$ against $-0.79 \pm 0.53$ with 9.4 collisions against 14.4. On Discovery it scores $4.24 \pm 1.01$ against $2.89 \pm 0.35$ and has the fewest collisions of any Dreamer method, 4.4 against 16.7.
+
+On Flocking the learned chooser matches the variant that hears every delivered sender, $-0.34 \pm 0.21$ against $-0.27 \pm 0.29$. The ranges overlap, so we claim parity, not superiority. Parity matters because the learned chooser hears at most 2 of up to 15 neighbours. Which two it hears also matters. With the same cap, picking the nearest two scores $-1.14 \pm 0.57$, so learning the choice raises the return by 0.80. Fig.~\ref{fig:receive_cap} shows that no nearest cap from 1 to 4 comes close to the learned choice on Flocking.
+
+On Discovery the cap matters more than the choice. Every variant with $k \le 2$ scores at least as high as IDreamer and beats CoDreamer by at least 1.08. The best Dreamer return comes from the frozen graph with the nearest two senders, $4.93 \pm 0.96$. Messages from every neighbour do not help on this task. CoDreamer scores below IDreamer, 2.89 against 3.90, and our all-senders variant scores 3.68.
+
+Testing CoDreamer under realistic links barely changes its return, $-0.84$ to $-0.79$ on Flocking and 2.94 to 2.89 on Discovery. We expected packet drops at test time to hurt a model trained with perfect links. They did not, at least at our path-loss setting.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/results/receive_cap.pdf}
+\caption{Return against the receive cap $k$ with the graph rebuilt. Error bars are one standard deviation over 3 seeds. The learned chooser with $k = 2$ sits beside the nearest-two point. On Flocking only the learned choice and hearing every sender beat CoDreamer.\label{fig:receive_cap}}
+\end{figure}
+
+\subsection{Model-free baselines}
+At a matched data budget, IPPO and MAPPO fall far behind every Dreamer method. They score 0.92 and 1.07 on Discovery. On Flocking they score $-8.92$ and $-9.02$, worse than a random policy. With 240 times more data, MAPPO reaches 6.15 on Discovery, the best return of any method. On Flocking, MAPPO with 160 times more data scores $-2.39$, still below every Dreamer method. World models win on sample efficiency on both tasks and on final return on Flocking.
+
+\subsection{Rebuilding the graph improves graph accuracy, not return}
+Fig.~\ref{fig:graph_f1} compares the graph built from positions the world model predicts with the start graph that CoDreamer reuses. The start graph decays fast. For CoDreamer its F1 falls from 0.69 at 15 imagined steps to 0.55 at 50 on Discovery, and from 0.75 to 0.62 on Flocking. The predicted graph stays at 0.83 to 0.75 and 0.82 to 0.76. The gap grows with the horizon, as the churn check predicted.
+
+The more accurate graph did not raise return. Rebuilding with perfect links scores 3.19 on Discovery against CoDreamer's 2.94, inside one standard deviation. With realistic links and the nearest two senders, the frozen graph scores higher than the rebuilt one on both tasks. At the 15-step horizon we train with, the F1 gap is only 0.07 to 0.14. We did not test whether a longer training horizon, where the gap is larger, changes the return. CoDreamer's own world model also predicts positions as well as ours does, so knowing where neighbours go does not by itself require the graph to be rebuilt.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/results/graph_f1_horizon.pdf}
+\caption{Graph F1 against the true graph over the imagination horizon. Solid lines use positions the world model predicts. Dashed lines reuse the start graph, as CoDreamer does. Error bars are one standard deviation over 3 seeds.\label{fig:graph_f1}}
+\end{figure}
+
+\subsection{Learning speed and cost}
+Fig.~\ref{fig:learning_curves} shows that all Dreamer methods learn at a similar rate over the 100K robot steps. Training returns are noisy and the curves do not separate the methods. The test returns in Tables~\ref{tab:discovery} and~\ref{tab:flocking} do.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/results/learning_curves.pdf}
+\caption{Training return per episode against robot steps, averaged in 25 bins. Lines are the mean over 3 seeds and bands are one standard deviation. PPO is left out because its budget is 160 to 240 times longer.\label{fig:learning_curves}}
+\end{figure}
+
+Fig.~\ref{fig:speed} gives the cost on one RTX A5000. With 16 robots the learned chooser imagines 380K steps per second, 25\% more than the all-senders variant on the same sparse layer (305K) and 11\% more than CoDreamer, which uses the dense layer (344K). With 8 robots the gain over all senders is 8\%. The chooser costs time at deployment. One control step for a team of 16 takes 7.75~ms with the learned chooser against 6.12~ms for CoDreamer and 1.08 to 1.61~ms for the PPO actors. Every method stays under 10~ms at the 95th percentile, a tenth of the \SI{0.1}{\second} control step of our tasks. The learned chooser is also the slowest to train, 4.84 and 5.72 hours on Discovery and Flocking against 3.61 and 4.69 hours for all senders.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/results/speed.pdf}
+\caption{Imagination throughput and inference time per control step, for seed 0 of each method on one RTX A5000, one method at a time. Inference time is the median over 395 steps of one team.\label{fig:speed}}
+\end{figure}
+
+\subsection{Limitations}
+At real steps every method builds the graph from true simulator positions, so no robot has to discover its neighbours. The learned chooser scores all pairs centrally, and we did not test the decentralised version in which each robot broadcasts a 32-number key. We tested at most 16 robots, one path-loss setting and three seeds per method, and the speed numbers come from one timing run per method. The lesson we take for other multi-robot learners is to cap and learn whom to hear before investing in a more accurate graph. In our tasks the cap and the choice moved the return, and graph accuracy did not.
+
+\section{Conclusion}\label{sec:conclusion}
+We extended CoDreamer to realistic radio links. Our world model rebuilds its communication graph at every imagined step, drops messages by distance and lets each robot hear at most $k$ neighbours chosen by a learned scorer. Hearing two learned neighbours beat CoDreamer on Discovery and on Flocking, and on Flocking it matched hearing every neighbour while imagining 25\% more steps per second with 16 robots. A more accurate imagined graph did not raise return by itself at our 15-step horizon.
+
+Four steps would bring the method closer to real robots. The chooser should run in a decentralised way, with each robot broadcasting its key. The graph at real steps should come from each robot's own position estimates or from received signal strength instead of the simulator. Training with longer horizons would test whether rebuilding pays off once the frozen graph is more stale. Finally, each message should fit in one 32-byte Crazyflie packet, so the method can be tested on hardware.
 
 \bibliographystyle{IEEEtran}
 \bibliography{final_report}

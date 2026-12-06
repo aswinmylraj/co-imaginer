@@ -11,6 +11,7 @@ __pycache__/
 .claude/settings.local.json
 documentation/**/*.pdf
 !documentation/final_report.pdf
+!documentation/figures/results/*.pdf
 runs/
 wandb/
 logdir/
