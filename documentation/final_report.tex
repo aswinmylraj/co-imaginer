@@ -1,0 +1,110 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{cite}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\DeclareMathOperator{\symlog}{symlog}
+\DeclareMathOperator{\symexp}{symexp}
+\DeclareMathOperator*{\topk}{top\text{-}\mathit{k}}
+\DeclareMathOperator{\sg}{sg}
+
+\begin{document}
+
+\title{Dynamic Communication Graphs\\ in Multi-Robot World-Model Imagination}
+
+\author{\IEEEauthorblockN{Aswin Mylraj, Jonathan Zhu, and Timothy Byles-Ho}
+\IEEEauthorblockA{University of Waterloo}}
+
+\maketitle
+
+\section{Introduction and Related Work}
+
+\section{Methodology}
+
+\begin{figure*}[t]
+\centering
+\input{figures/architecture/architecture.tex}
+\caption{Our world model for robot $i$. The six blue modules receive a message from neighbours, and the decoder receives none. The orange path is our addition. At every imagined step the position head predicts where each robot is, the graph is rebuilt from those predictions, messages are dropped by distance, and each robot keeps at most $k$ senders before GATv2 forms its message. CoDreamer skips the orange path and reuses the graph of the start state.\label{fig:architecture}}
+\end{figure*}
+
+\subsection{Preliminaries}
+Each robot $i$ runs its own copy of the DreamerV3 world model~\cite{hafner2025nature}, and all robots share its weights. A recurrent state-space model keeps a deterministic memory $h_t^i$ and a discrete stochastic state $z_t^i$:
+\begin{align}
+h_t^i &= f_\phi\big(h_{t-1}^i, z_{t-1}^i, a_{t-1}^i\big), \label{eq:sequence}\\
+z_t^i &\sim q_\phi\big(z_t^i \mid h_t^i, e_t^i, m_t^i\big), \label{eq:posterior}\\
+\hat z_t^i &\sim p_\phi\big(\hat z_t^i \mid h_t^i, m_t^i\big), \label{eq:prior}\\
+\hat r_t^i,\ \hat c_t^i &\sim p_\phi\big(\cdot \mid s_t^i, m_t^i\big), \label{eq:heads}
+\end{align}
+where $a_t^i$ is the action, $e_t^i$ is the encoded observation, $s_t^i = [h_t^i, z_t^i]$ is the model state, $m_t^i$ is the message from neighbours, and $\hat r_t^i$ and $\hat c_t^i$ are the predicted reward and continue flag. The actor $\pi_\theta(a_t^i \mid s_t^i, m_t^i)$ and the critic $v_\psi(s_t^i, m_t^i)$ learn only from imagined rollouts. Each rollout starts from a replayed state and runs the prior forward for $H = 15$ imagined steps $\tau = 1, \dots, H$ without the simulator. Without messages, these equations describe IDreamer, which gives every robot an independent world model.
+
+CoDreamer~\cite{toledo2024codreamer} adds the messages. Robot $i$ hears the robots within the communication range $C$, $\mathcal N_i = \{ j \neq i : d_{ij} \le C \}$, where $d_{ij}$ is their distance. One GATv2 layer~\cite{brody2022gatv2} forms the message:
+\begin{align}
+\epsilon_{ij} &= \mathbf a^\top \mathrm{LeakyReLU}\big(W_s u^i + W_t u^j + w_e d_{ij}\big), \label{eq:gat_score}\\
+\alpha_{ij} &= \frac{\exp \epsilon_{ij}}{\sum_{l \in \mathcal N_i \cup \{i\}} \exp \epsilon_{il}}, \qquad
+m^i = \sum_{j \in \mathcal N_i \cup \{i\}} \alpha_{ij} W u^j, \label{eq:gat_message}
+\end{align}
+where $u^j$ holds the features robot $j$ sends, and $\mathbf a$, $W_s$, $W_t$, $w_e$ and $W$ are learned. Each of the six receiving modules in Fig.~\ref{fig:architecture} has its own layer with 4 heads, whose outputs are concatenated into a message of 256 numbers and appended to the receiver's own features. The posterior layer sends $[h_t^j, e_t^j]$, the prior layer sends $h_t^j$, and the layers of the reward, continue, actor and critic send $s_t^j$. The decoder receives no message.
+
+At real steps the graph comes from the true simulator positions, in CoDreamer and in our method alike. No robot discovers its neighbours by itself. In imagination CoDreamer keeps the graph of the start state for every step, $\mathcal N_i(\tau) = \mathcal N_i(0)$, and assumes that every message within range arrives.
+
+\subsection{Rebuilding the graph in imagination}
+Robots move during the 15 imagined steps, so the start graph goes stale. We add a position head $g_\phi$ that predicts each robot's position from its memory, $\hat p_\tau^i = \symexp\big(g_\phi(h_\tau^i)\big)$. It trains on real steps with the world model, using the squared error in symlog space:
+\begin{equation}
+\mathcal L_{\mathrm{pos}} = \big\lVert g_\phi(h_t^i) - \symlog(p_t^i) \big\rVert^2 .
+\label{eq:position_loss}
+\end{equation}
+At every imagined step, the sequence model first updates $h_\tau^i$ for all robots. We then predict every position, rebuild the graph and recompute the distance edge features before the prior samples $\hat z_\tau^i$:
+\begin{equation}
+\mathcal N_i(\tau) = \big\{ j \neq i : \lVert \hat p_\tau^i - \hat p_\tau^j \rVert \le C \big\}.
+\label{eq:rebuilt}
+\end{equation}
+We predict positions from $h_\tau^i$ and not from $z_\tau^i$ because $h_\tau^i$ exists before the prior runs. The graph of step $\tau$ can therefore shape the prior of the same step.
+
+\subsection{Realistic links}
+Real radios lose packets, and they lose more of them at longer range. We use the log-normal shadowing model~\cite{rappaport2002wireless}. The received power falls by $10\eta\log_{10} d$ decibels with distance, plus a Gaussian fade with standard deviation $\sigma$ decibels, and a packet arrives when the received power exceeds the receiver threshold. We set the threshold to the mean received power at range $C$, which gives the delivery probability
+\begin{equation}
+\rho_{ij} = \Phi\!\left( \frac{-10\,\eta \log_{10}(d_{ij}/C)}{\sigma} \right), \qquad \delta_{ij} \sim \mathrm{Bernoulli}(\rho_{ij}),
+\label{eq:delivery}
+\end{equation}
+where $\Phi$ is the standard normal distribution function and $\delta_{ij} = 1$ means the message from $j$ reaches $i$. We use $\eta = 2$, the free-space exponent, and $\sigma = 3.6$~dB. A message then arrives with probability 0.5 at range $C$ and 0.95 at half the range. We sample drops at real steps and at imagined steps, so the world model imagines the same kind of losses it sees in real data. A robot always receives its own features.
+
+Each robot can also process only a few messages per step. We cap the delivered senders $\mathcal D_i = \{ j \in \mathcal N_i : \delta_{ij} = 1 \}$ at $k$. The simplest rule keeps the $k$ nearest. With the cap, robot $i$ computes~\eqref{eq:gat_score} and~\eqref{eq:gat_message} over at most $k + 1$ senders, its own features included, however many robots are in range.
+
+\subsection{Learning which neighbours to hear}
+The nearest robots are not always the most useful ones. A learned chooser scores each delivered sender from the two memories with scaled dot-product attention~\cite{vaswani2017attention}:
+\begin{equation}
+\kappa_{ij} = \frac{{(W_q h^i)}^\top (W_k h^j)}{\sqrt{d_k}},
+\label{eq:chooser_score}
+\end{equation}
+with key width $d_k = 32$. Robot $i$ keeps the $k$ highest-scoring delivered senders. During training we add Gumbel noise to the scores and take the top $k$, which samples $k$ senders without replacement~\cite{kool2019gumbeltopk}:
+\begin{equation}
+\mathcal K_i = \topk_{j \in \mathcal D_i}\ \big( \kappa_{ij}/T + g_{ij} \big), \qquad g_{ij} \sim \mathrm{Gumbel}(0, 1).
+\label{eq:gumbel_topk}
+\end{equation}
+At test time we drop the noise. The temperature $T$ falls linearly from 5 to 0.5 over the first 25,000 updates, so early training explores many senders and later training commits to the best ones.
+
+Picking the top $k$ has no gradient. We therefore multiply the attention weight $\alpha_{ij}$ of each kept sender by a straight-through weight~\cite{bengio2013straightthrough}:
+\begin{equation}
+w_{ij} = 1 + \sigma_{ij} - \sg(\sigma_{ij}), \qquad \sigma_{ij} = \operatorname*{softmax}_{l \in \mathcal D_i} \big( \kappa_{il}/T + g_{il} \big),
+\label{eq:straight_through}
+\end{equation}
+where $\sg$ stops the gradient. The forward value of $w_{ij}$ is 1, so the message is unchanged, while the backward pass carries the task losses into the scores. The same set $\mathcal K_i$ feeds all six message layers at a given step, at real and imagined steps alike.
+
+Our implementation scores all pairs of robots in one batched operation. A deployed robot would first need each neighbour's key $W_k h^j$, 32 numbers per neighbour, before it could choose. We did not test this decentralised version.
+
+\section{Experimental Setup}
+
+\section{Results and Discussion}
+
+\section{Conclusion}
+
+\bibliographystyle{IEEEtran}
+\bibliography{final_report}
+
+\end{document}
