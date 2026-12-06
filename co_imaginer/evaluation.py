@@ -1,7 +1,7 @@
 import copy
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 import torch
@@ -10,6 +10,7 @@ from tensordict import TensorDict
 from co_imaginer.graph import AgentGraph, Links
 
 HORIZONS = (15, 30, 50)
+WARMUP_STEPS = 10
 
 
 @dataclass
@@ -20,10 +21,21 @@ class Trajectory:
     collisions: torch.Tensor
     is_first: torch.Tensor
     is_last: torch.Tensor
+    policy_ms: torch.Tensor = field(default_factory=lambda: torch.empty(0))
 
     @property
     def positions(self) -> torch.Tensor:
         return self.obs[..., :2]
+
+    @property
+    def inference_ms(self) -> dict[str, float]:
+        timed = self.policy_ms[WARMUP_STEPS:]
+        if timed.numel() == 0:
+            timed = self.policy_ms
+        return {
+            "median": timed.median().item(),
+            "p95": timed.quantile(0.95).item(),
+        }
 
     @property
     def n_agents(self) -> int:
@@ -41,6 +53,11 @@ class EpisodeMetrics:
     mean_return: float
     std_return: float
     mean_collisions: float
+
+
+def synchronize(device: torch.device) -> None:
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
 
 
 class Policy(Protocol):
@@ -202,12 +219,16 @@ def rollout(envs, policy: Policy, steps: int, n_agents: int) -> Trajectory:
     batch_size = envs.env_num
     action = policy.reset(batch_size)
     done = torch.ones(batch_size, dtype=torch.bool)
-    transitions = []
+    transitions, policy_ms = [], []
     for _ in range(steps):
         transition, done = envs.step(action.detach(), done)
         transition["action"] = action.to(transition.device)
         transitions.append(transition.clone())
+        synchronize(transition.device)
+        began = time.perf_counter()
         action = policy(transition)
+        synchronize(transition.device)
+        policy_ms.append(1000 * (time.perf_counter() - began))
     stacked = torch.stack(transitions, 1)
     worlds = batch_size // n_agents
 
@@ -223,6 +244,7 @@ def rollout(envs, policy: Policy, steps: int, n_agents: int) -> Trajectory:
         collisions=per_world("log_collisions")[..., 0],
         is_first=per_world("is_first")[:, :, 0, 0].bool(),
         is_last=per_world("is_last")[:, :, 0, 0].bool(),
+        policy_ms=torch.tensor(policy_ms),
     )
 
 
@@ -330,8 +352,11 @@ class WorldModelPredictor:
         start_graph = self.rssm.graph(obs[rows, times, :2])
         positions = [self.decode_positions(stoch, deter)]
         rewards = [self.reward(self.rssm.get_feat(stoch, deter), start_graph)]
-        began = time.perf_counter()
+        began = None
         for h in range(1, horizon + 1):
+            if h == 2:
+                synchronize(self.device)
+                began = time.perf_counter()
             step_action = action[rows, times + h]
             if self.graph_mode == "rebuilt" and self.locate is not None:
                 deter = self.rssm._deter_net(stoch, deter, step_action)
@@ -344,8 +369,10 @@ class WorldModelPredictor:
                 stoch, deter = self.rssm.img_step(stoch, deter, step_action, graph)
             positions.append(self.decode_positions(stoch, deter))
             rewards.append(self.reward(self.rssm.get_feat(stoch, deter), graph))
-        elapsed = max(time.perf_counter() - began, 1e-9)
-        self.imagined_steps_per_second = rows.numel() * horizon / elapsed
+        if began is not None:
+            synchronize(self.device)
+            elapsed = max(time.perf_counter() - began, 1e-9)
+            self.imagined_steps_per_second = rows.numel() * (horizon - 1) / elapsed
         samples = worlds.numel()
         self.predicted_reward = (
             torch.stack(rewards, 1)

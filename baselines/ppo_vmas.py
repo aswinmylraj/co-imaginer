@@ -147,6 +147,7 @@ def policy_metrics(
         "return_mean": episodes.mean_return,
         "return_std": episodes.std_return,
         "collisions_mean": episodes.mean_collisions,
+        "inference_ms": trajectory.inference_ms,
     }
 
 

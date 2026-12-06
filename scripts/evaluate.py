@@ -132,6 +132,7 @@ def main(argv: list[str] | None = None) -> dict:
         "return_mean": episodes.mean_return,
         "return_std": episodes.std_return,
         "collisions_mean": episodes.mean_collisions,
+        "inference_ms": trajectory.inference_ms,
         **graphs,
         "wall_clock_seconds": time.monotonic() - began,
         "peak_gpu_memory_gb": (

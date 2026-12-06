@@ -264,6 +264,8 @@ def test_rollout(worlds, n_agents, steps):
     assert trajectory.is_first[:, 0].all()
     assert torch.equal(trajectory.positions, trajectory.obs[..., :2])
     assert trajectory.is_last.any()
+    assert trajectory.policy_ms.shape == (steps,)
+    assert 0 <= trajectory.inference_ms["median"] <= trajectory.inference_ms["p95"]
 
 
 @pytest.mark.parametrize(
