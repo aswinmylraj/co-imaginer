@@ -154,7 +154,7 @@ Table~\ref{tab:caps} shows the receive-cap study (batch B) with the baselines. O
 \begin{table}[t]
 \centering
 \small
-\caption{Return and collisions per robot, batch B and baselines. Discovery with 8 robots, Flocking with 16. Mean $\pm$ std over 3 seeds. PPO robot steps in brackets, Dreamer methods 100K.}
+\caption{Receive-cap study (batch B) and baselines on Discovery with 8 robots and Flocking with 16, tested under realistic links. Return and collisions per robot per episode, mean $\pm$ std over 3 seeds. Dreamer methods train for 100K robot steps, and IPPO and MAPPO for the robot steps in brackets (Discovery, Flocking). Bold marks the best return in each column.}
 \label{tab:caps}
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lcccc@{}}
@@ -184,7 +184,7 @@ The receive cap shows that how senders are chosen matters. With 2 senders on Flo
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/results/receive_cap.pdf}
-\caption{Return against the receive cap $k$ with the graph rebuilt, batch B. Error bars are one standard deviation over 3 seeds. The learned chooser with $k = 2$ sits beside the nearest-two point. On Flocking only the learned choice and hearing every sender beat CoDreamer.}
+\caption{Return against the receive cap $k$ on the rebuilt graph (batch B). The point at ``all'' hears every delivered sender, and the learned chooser with $k = 2$ is drawn beside the nearest-two point. Error bars are one standard deviation over 3 seeds.}
 \label{fig:receive_cap}
 \end{figure}
 
@@ -208,7 +208,7 @@ The two-by-two ablation (batch A, Table~\ref{tab:ablation}) tests rebuilding and
 \begin{table}[t]
 \centering
 \small
-\caption{Discovery return, batch A, tested on training links. Mean $\pm$ std over 3 seeds.}
+\caption{Two-by-two ablation (batch A) on Discovery, each model tested on the links it trained with. Return per robot, mean $\pm$ std over 3 seeds. Bold marks the best return in each column.}
 \label{tab:ablation}
 \begin{tabular}{@{}lcc@{}}
 \toprule
@@ -233,7 +233,7 @@ On one RTX A5000 the learned chooser imagines 380 thousand steps per second with
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/results/speed.pdf}
-\caption{Imagination throughput and inference time per control step for each method. Inference time is the median over 395 steps of one team.}
+\caption{Imagination throughput (left) and inference time per control step (right) for each method. Inference time is the median over 395 steps of one team.}
 \label{fig:speed}
 \end{figure}
 
