@@ -230,7 +230,7 @@ Rebuilt, realistic & $1.86 \pm 0.42$ & $4.60 \pm 0.93$ \\
 \subsection{Compute and Cost}
 On one RTX A5000 the learned chooser imagines 380 thousand steps per second with 16 robots, 25 percent more than the all-senders variant on the same sparse layer (305 thousand) and 11 percent more than CoDreamer (344 thousand). With 8 robots its gain over all senders is 8 percent. The gain comes from gathering 2 senders per robot instead of every delivered one, which matters more in the larger team. One control step for a team of 16 takes 7.75~ms with the learned chooser against 6.12~ms for CoDreamer and 1.08 to 1.61~ms for the PPO actors, and every method stays under 10~ms at the 95th percentile. Fig.~\ref{fig:speed} gives every method. Batch B runs shared one RTX A5000 three ways and took 3.5 to 4.8 hours on Discovery and 4.0 to 5.7 hours on Flocking. The learned chooser takes the longest to train, 34 percent longer than the 2 nearest on Discovery and 33 percent on Flocking. GPUs, sharing and code versions differ between these runs, so wall-clock times compare cost in practice, not algorithms. The 12M-parameter models target robots with embedded GPUs, not nano-drones.
 
-\begin{figure}[t]
+\begin{figure}[b]
 \centering
 \includegraphics[width=\columnwidth]{figures/results/speed.pdf}
 \caption{Imagination throughput (left) and inference time per control step (right) for each method. Inference time is the median over 395 steps of one team.}
