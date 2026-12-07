@@ -113,32 +113,8 @@ w_{ij} = 1 + \sigma_{ij} - \mathrm{sg}(\sigma_{ij}), \qquad \sigma_{ij} = \opera
 where $\mathrm{sg}$ stops the gradient. The forward value of $w_{ij}$ is 1, so the message is unchanged, while the backward pass carries the task losses into the scores. The same set $\mathcal{K}_i$ feeds all six message layers at a step, at real and imagined steps alike. Our implementation scores all pairs of robots in one batched operation. A deployed robot would first need each neighbour's key $\mathbf{W}_k \mathbf{h}^j$ of 32 values before it could choose.
 
 \subsection{Variants}
-Table~\ref{tab:variants} lists the variants. Batch A is the two-by-two ablation of frozen or rebuilt graphs and perfect or realistic links. It uses logistic delivery, expected drops in imagination and the 2 nearest senders. Batch B studies the receive cap. It uses Gaussian delivery and sampled drops in imagination, varies $k$ for the nearest chooser and adds the learned chooser.
+CoDreamer uses the frozen graph with perfect links and hears every sender in range. Batch A is the two-by-two ablation of frozen or rebuilt graphs and perfect or realistic links. It uses logistic delivery, expected drops in imagination and the 2 nearest senders. Batch B studies the receive cap. It uses Gaussian delivery and sampled drops in imagination, varies $k$ for the nearest chooser and adds the learned chooser.
 
-\begin{table}[t]
-\centering
-\small
-\caption{Variants. Batch A: logistic delivery, expected drops in imagination. Batch B: Gaussian delivery, sampled drops.}
-\label{tab:variants}
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}llll@{}}
-\toprule
-Variant & Graph & Links & Senders \\
-\midrule
-IDreamer & none & none & none \\
-CoDreamer & frozen & perfect & all in range \\
-\multicolumn{4}{@{}l}{\emph{Batch A}} \\
-Rebuilt, perfect & rebuilt & perfect & all in range \\
-Frozen, realistic & frozen & realistic & 2 nearest \\
-Rebuilt, realistic & rebuilt & realistic & 2 nearest \\
-\multicolumn{4}{@{}l}{\emph{Batch B}} \\
-Frozen, nearest 2 & frozen & realistic & 2 nearest \\
-Rebuilt, nearest $k$ & rebuilt & realistic & $k$ nearest, $k \in \{1,2,4\}$ \\
-Rebuilt, all senders & rebuilt & realistic & all delivered \\
-Rebuilt, learned 2 & rebuilt & realistic & 2 learned \\
-\bottomrule
-\end{tabular}
-\end{table}
 
 \section{Experimental Setup}
 \label{sec:setup}
@@ -155,7 +131,7 @@ r^i_t = \big(\Phi^i_{t-1} - \Phi^i_t\big) + \beta \big(K^{\mathrm{rr},i}_t + K^{
 \end{gather}
 where $\Phi^i_t$ is its spacing error against the desired spacing $d^{*} = 0.1$~m, $K^{\mathrm{rr},i}_t$ and $K^{\mathrm{ro},i}_t$ count the robots and obstacles touching it and $\beta = -0.1$. A 12-ray LIDAR of range 0.2~m detects obstacles only. A random policy scores $-0.59$.
 
-\textbf{Communication range.} Before training any method, we fixed $C = 0.5$~m. At the Discovery default of 0.35~m a random team of 4 has only 0.19 neighbours per robot. Message passing then has little to do. We count a link as changed if it exists at step $t$ or $t+15$ but not both and divide by the links that exist at either step. With random and scripted policies, 17 to 26 percent of links change within 15 steps for 4 and 8 robots and 25.7 percent for 16 robots. This is above the 10 percent threshold set in our proposal.
+\textbf{Communication range.} Before training any method, we fixed $C = 0.5$~m. At the Discovery default of 0.35~m a random team of 4 has only 0.19 neighbours per robot. Message passing then has little to do. We count a link as changed if it exists at step $t$ or $t+15$ but not both and divide by the links that exist at either step. With random and scripted policies, 17 to 26 percent of links change within 15 steps for 4 and 8 robots and 25.7 percent for 16 robots, above the 10 percent threshold set in our proposal.
 
 \subsection{Training}
 Every Dreamer run trains for 100{,}000 robot steps with 4 parallel environments, replay of 200{,}000 robot steps, batches of 16 sequences of 64 steps, a train ratio of 512, $H = 15$, discount $1 - 1/333$, $\lambda = 0.95$, LaProp with learning rate $4 \times 10^{-5}$ and the 12M configuration. IDreamer has 9.7M trainable parameters. Frozen CoDreamer variants have 17.6M, of which 7.5M are in the six GATv2 layers. Rebuilt variants have 18.1M with the position head and 18.3M with the learned chooser. We did not resize the networks to equalize parameter counts. We train 3 seeds per method.
@@ -252,10 +228,17 @@ Rebuilt, realistic & $1.86 \pm 0.42$ & $4.60 \pm 0.93$ \\
 \textbf{Deployment under realistic links.} Models trained with perfect links lost little when tested with realistic links. With 4 robots, CoDreamer scored 2.14 under realistic links against 2.13 under perfect links, and rebuilt with perfect links 3.00 against 2.80. The largest drop was CoDreamer with 8 robots, from 3.21 to 2.69.
 
 \subsection{Compute and Cost}
-On one RTX A5000 the learned chooser imagines 380 thousand steps per second with 16 robots, 25 percent more than the all-senders variant on the same sparse layer (305 thousand) and 11 percent more than CoDreamer (344 thousand). With 8 robots its gain over all senders is 8 percent. The gain comes from gathering 2 senders per robot instead of every delivered one, which matters more in the larger team. One control step for a team of 16 takes 7.75~ms with the learned chooser against 6.12~ms for CoDreamer and 1.08 to 1.61~ms for the PPO actors, and every method stays under 10~ms at the 95th percentile. Batch B runs shared one RTX A5000 three ways and took 3.5 to 4.8 hours on Discovery and 4.0 to 5.7 hours on Flocking. The learned chooser takes the longest to train, 34 percent longer than the 2 nearest on Discovery and 33 percent on Flocking. GPUs, sharing and code versions differ between these runs, so wall-clock times compare cost in practice, not algorithms. The 12M-parameter models target robots with embedded GPUs, not nano-drones.
+On one RTX A5000 the learned chooser imagines 380 thousand steps per second with 16 robots, 25 percent more than the all-senders variant on the same sparse layer (305 thousand) and 11 percent more than CoDreamer (344 thousand). With 8 robots its gain over all senders is 8 percent. The gain comes from gathering 2 senders per robot instead of every delivered one, which matters more in the larger team. One control step for a team of 16 takes 7.75~ms with the learned chooser against 6.12~ms for CoDreamer and 1.08 to 1.61~ms for the PPO actors, and every method stays under 10~ms at the 95th percentile. Fig.~\ref{fig:speed} gives every method. Batch B runs shared one RTX A5000 three ways and took 3.5 to 4.8 hours on Discovery and 4.0 to 5.7 hours on Flocking. The learned chooser takes the longest to train, 34 percent longer than the 2 nearest on Discovery and 33 percent on Flocking. GPUs, sharing and code versions differ between these runs, so wall-clock times compare cost in practice, not algorithms. The 12M-parameter models target robots with embedded GPUs, not nano-drones.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/results/speed.pdf}
+\caption{Imagination throughput and inference time per control step for each method. Inference time is the median over 395 steps of one team.}
+\label{fig:speed}
+\end{figure}
 
 \subsection{Limitations}
-Three seeds leave most Discovery gaps within one standard deviation, so we report trends. Batch A and batch B differ in delivery model, imagined drops and code, so their returns are not directly comparable: the frozen variant with the 2 nearest senders scores 4.79 in batch A and 4.93 in batch B. The GATv2 layers add 7.5M parameters to the 9.7M of IDreamer. Part of any gain over IDreamer may therefore come from model size rather than communication. For CoDreamer with 4 robots, seed 0 is the mean of two checkpoints trained with different settings. At real steps every method builds the graph from true simulator positions, so no robot has to discover its neighbours. The learned chooser scores all pairs centrally. Drops come from a path-loss model rather than measured radio links, and both tasks are simulated. We tested at most 16 robots with one path-loss exponent and range, and the speed numbers come from one timing run per method.
+Three seeds leave most Discovery gaps within one standard deviation, so we report trends. Batch A and batch B differ in delivery model, imagined drops and code, so their returns are not directly comparable: the frozen variant with the 2 nearest senders scores 4.79 in batch A and 4.93 in batch B. Part of any gain over IDreamer may come from the 7.5M parameters the GATv2 layers add rather than from communication. For CoDreamer with 4 robots, seed 0 is the mean of two checkpoints trained with different settings. At real steps every method builds the graph from true simulator positions, so no robot has to discover its neighbours. The learned chooser scores all pairs centrally. Drops come from a path-loss model rather than measured radio links, and both tasks are simulated. We tested at most 16 robots with one path-loss exponent and range, and the speed numbers come from one timing run per method.
 
 \section{Conclusion}
 \label{sec:conclusion}
