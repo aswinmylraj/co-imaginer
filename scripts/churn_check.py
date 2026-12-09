@@ -4,7 +4,8 @@ import json
 
 import torch
 import vmas
-from vmas.scenarios.discovery import HeuristicPolicy
+
+from co_imaginer.vmas_agents import scenario_module
 
 
 def comm_graph(pos: torch.Tensor, comm_range: float) -> torch.Tensor:
@@ -38,9 +39,11 @@ def rollout_positions(
     n_envs: int,
     n_steps: int,
     seed: int,
+    scenario: str = "discovery",
 ) -> tuple[torch.Tensor, float]:
+    module = scenario_module(scenario)
     env = vmas.make_env(
-        "discovery",
+        module.Scenario(),
         num_envs=n_envs,
         device="cpu",
         continuous_actions=True,
@@ -50,7 +53,7 @@ def rollout_positions(
     for agent in env.agents:
         agent.action._u_multiplier = speed
         agent.action._u_multiplier_tensor = None
-    heuristic = HeuristicPolicy(continuous_action=True)
+    heuristic = module.HeuristicPolicy(continuous_action=True)
     generator = torch.Generator().manual_seed(seed)
     observations = env.reset()
     positions = []
@@ -71,6 +74,7 @@ def rollout_positions(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--scenario", default="discovery")
     parser.add_argument("--n-agents", type=int, nargs="+", default=[4, 8])
     parser.add_argument("--policies", nargs="+", default=["random", "scripted"])
     parser.add_argument("--ranges", type=float, nargs="+", default=[0.35, 0.5, 0.75])
@@ -86,13 +90,14 @@ def main() -> None:
         args.n_agents, args.policies, args.speeds
     ):
         positions, mean_speed = rollout_positions(
-            n_agents, policy, speed, args.n_envs, args.n_steps, args.seed
+            n_agents, policy, speed, args.n_envs, args.n_steps, args.seed, args.scenario
         )
         for comm_range in args.ranges:
             edges = comm_graph(positions, comm_range)
             mean_degree = 2 * edges.sum(-1).float().mean().item() / n_agents
             for horizon in args.horizons:
                 row = {
+                    "scenario": args.scenario,
                     "n_agents": n_agents,
                     "policy": policy,
                     "speed_multiplier": speed,

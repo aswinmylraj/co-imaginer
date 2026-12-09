@@ -3,6 +3,16 @@ import torch
 import tools
 
 
+def checkpoint_state(agent, replay_buffer, step):
+    return {
+        "step": step,
+        "agent_state_dict": agent.state_dict(),
+        "optims_state_dict": tools.recursively_collect_optim_state_dict(agent),
+        "scheduler": agent._scheduler.state_dict(),
+        "replay": replay_buffer.state_dict(),
+    }
+
+
 class OnlineTrainer:
     def __init__(self, config, replay_buffer, logger, logdir, train_envs, eval_envs, checkpointer):
         self.replay_buffer = replay_buffer
@@ -192,10 +202,4 @@ class OnlineTrainer:
                         for name, param in agent._named_params.items():
                             self.logger.histogram(name, tools.to_np(param))
                     self.logger.write(step, fps=True)
-                    self.checkpointer.maybe_save(
-                        {
-                            "step": step,
-                            "agent_state_dict": agent.state_dict(),
-                            "optims_state_dict": tools.recursively_collect_optim_state_dict(agent),
-                        }
-                    )
+                    self.checkpointer.maybe_save(checkpoint_state(agent, self.replay_buffer, step))

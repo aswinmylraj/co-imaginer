@@ -26,6 +26,7 @@ RSSM_CONFIG = OmegaConf.create(
 
 
 def _comm(enabled, links="perfect"):
+    is_learned = links == "learned"
     return OmegaConf.create(
         {
             "enabled": enabled,
@@ -33,17 +34,29 @@ def _comm(enabled, links="perfect"):
             "comm_range": 0.5,
             "heads": 2,
             "units": 4,
-            "links": links,
+            "dense": not is_learned,
+            "links": "realistic" if is_learned else links,
+            "chooser": "learned" if is_learned else "nearest",
             "k_receive": 2,
             "path_loss_exponent": 2.0,
             "fade_db": 2.0,
+            "chooser_units": 4,
+            "temperature_start": 5.0,
+            "temperature_end": 0.5,
+            "anneal_updates": 10,
         }
     )
 
 
 @pytest.mark.parametrize(
     ("enabled", "links"),
-    [(False, "perfect"), (True, "perfect"), (False, "realistic"), (True, "realistic")],
+    [
+        (False, "perfect"),
+        (True, "perfect"),
+        (False, "realistic"),
+        (True, "realistic"),
+        (True, "learned"),
+    ],
 )
 def test_graph(enabled, links):
     torch.manual_seed(0)
@@ -51,10 +64,14 @@ def test_graph(enabled, links):
     graph = model.graph(torch.zeros(4, 2))
     if enabled:
         # Real-data graphs sample drops. Imagination graphs scale attention.
-        expected = None if links == "perfect" else Links(2)
-        assert graph.links == expected
+        expected = {
+            "perfect": None,
+            "realistic": Links(2),
+            "learned": Links(2, chooser="learned"),
+        }
+        assert graph.links == expected[links]
         imagined = model.graph(torch.zeros(4, 2), imagined=True)
-        assert (imagined.log_delivery is not None) == (links == "realistic")
+        assert (imagined.log_delivery is not None) == (links != "perfect")
     if not enabled:
         # Switch off: no graph, and weights identical to the original IDreamer RSSM.
         assert graph is None
@@ -89,6 +106,7 @@ def test_graph(enabled, links):
         ([[0.0, 0.0], [0.9, 0.0], [0.0, 0.0], [0.9, 0.0]], 0, "perfect"),
         ([[0.0, 0.0], [0.3, 0.0], [0.0, 0.0], [0.3, 0.0]], 4, "realistic"),
         ([[0.0, 0.0], [0.3, 0.0], [0.0, 0.0], [0.9, 0.0]], 2, "realistic"),
+        ([[0.0, 0.0], [0.3, 0.0], [0.0, 0.0], [0.9, 0.0]], 2, "learned"),
     ],
 )
 def test_img_step_rebuilt(positions, expected_edges, links):
@@ -106,7 +124,8 @@ def test_img_step_rebuilt(positions, expected_edges, links):
     )
     assert torch.equal(located[0], deter)
     assert graph.edge_index.shape[1] == expected_edges
-    assert (graph.log_delivery is not None) == (links == "realistic")
+    assert (graph.log_delivery is not None) == (links != "perfect")
+    assert (graph._neighbours is not None) == (links == "learned")
     assert stoch.shape == (4, 4, 4)
 
 
@@ -124,7 +143,8 @@ def test_imagined(links):
 # Passing the replayed (B, T) graph to observe gives the posterior the same
 # links as the heads. With perfect links that changes nothing at all.
 @pytest.mark.parametrize(
-    ("links", "steps"), [("perfect", 3), ("realistic", 3), ("realistic", 1)]
+    ("links", "steps"),
+    [("perfect", 3), ("realistic", 3), ("realistic", 1), ("learned", 3)],
 )
 def test_observe(links, steps):
     model = RSSM(RSSM_CONFIG, 6, 2, comm=_comm(True, links))
@@ -149,3 +169,15 @@ def test_observe(links, steps):
         without = model.observe(*inputs)
         for a, b in zip(with_graph, without):
             assert torch.equal(a, b)
+
+
+@pytest.mark.parametrize("links", ["perfect", "realistic", "learned"])
+def test_choose(links):
+    torch.manual_seed(0)
+    model = RSSM(RSSM_CONFIG, 6, 2, comm=_comm(True, links))
+    assert model.choose(None, torch.zeros(4, 16)) is None
+    graph = model.graph(torch.rand(4, 3, 2) * 0.4)
+    chosen = model.choose(graph, torch.randn(4, 3, 16))
+    assert (chosen is graph) == (links != "learned")
+    if links == "learned":
+        assert chosen._neighbours[2] is not None

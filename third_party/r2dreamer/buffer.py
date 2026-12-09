@@ -164,6 +164,22 @@ class Buffer:
         n = index[0].shape[0]
         self._buffer[index[1], index[0]] = TensorDict({"stoch": stoch, "deter": deter}, batch_size=(n,))
 
+    def state_dict(self):
+        state = self._buffer.state_dict()
+        if not state["_storage"]["initialized"]:
+            return state
+        data = state["_storage"]["_storage"]
+        state["latent_shapes"] = {key: (tuple(data[key].shape), data[key].dtype) for key in ("stoch", "deter")}
+        for key in state["latent_shapes"]:
+            del data[key]
+        return state
+
+    def load_state_dict(self, state):
+        state = dict(state)
+        for key, (shape, dtype) in state.pop("latent_shapes", {}).items():
+            state["_storage"]["_storage"][key] = torch.zeros(shape, dtype=dtype, device=self.storage_device)
+        self._buffer.load_state_dict(state)
+
     def count(self):
         if self._buffer.storage.shape is None:
             return 0

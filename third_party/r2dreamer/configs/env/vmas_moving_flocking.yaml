@@ -1,0 +1,23 @@
+task: 'vmas_moving_flocking'
+steps: 1e5
+buffer_size: 2e5
+num_worlds: 4
+n_agents: 4
+max_steps: 100
+eval_episode_num: 0
+action_repeat: 1
+train_ratio: 512
+scenario_kwargs:
+  obstacle_speed_range: [0.1, 0.3]
+  turn_probability: 0.02
+
+seed: ${seed}
+device: ${device}
+
+size: [64, 64]
+encoder:
+  mlp_keys: '.*'
+  cnn_keys: '$^'
+decoder:
+  mlp_keys: '.*'
+  cnn_keys: '$^'

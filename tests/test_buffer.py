@@ -69,3 +69,21 @@ def test_sample_worlds(steps, max_size):
 def test_worlds_intact(envs, expected):
     buffer = _filled_buffer(1, 400)
     assert buffer._worlds_intact(torch.tensor(envs)) == expected
+
+
+@pytest.mark.parametrize(("steps", "max_size"), [(5, 400), (60, 400)])
+def test_load_state_dict(steps, max_size):
+    buffer = _filled_buffer(steps, max_size)
+    buffer._buffer.storage._storage["deter"] += 1.0
+    state = buffer.state_dict()
+    restored = _filled_buffer(0, max_size)
+    restored.load_state_dict(state)
+    assert restored.count() == buffer.count()
+    saved = buffer._buffer.storage._storage
+    loaded = restored._buffer.storage._storage
+    assert torch.equal(loaded["time"], saved["time"])
+    assert not loaded["deter"].any()
+    assert saved["deter"].all()
+    torch.manual_seed(0)
+    data, _, _ = restored.sample()
+    assert data["time"].shape == (4, 3, 1)

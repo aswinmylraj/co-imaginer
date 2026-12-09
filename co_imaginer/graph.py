@@ -14,7 +14,8 @@
 # layer computes attention on a small (robots x robots) grid per world with an
 # in-range mask, instead of PyG's sparse edge lists. The maths and the weights
 # are the same as torch_geometric's GATv2Conv, which tests/test_graph.py checks.
-# The sparse path is kept and selected with dense=False (model.comm.dense).
+# dense=False (model.comm.dense) gathers at most k senders per receiver instead,
+# so only those pairs are computed, with shapes fixed for torch.compile.
 #
 # Realistic links (PLAN.md item 9, proposal Sec. Proposed Approach). A Links
 # object turns the perfect graph into a lossy one in two ways:
@@ -28,6 +29,7 @@
 # links=None is the perfect graph, exactly as before.
 #
 # To undo: see "How to revert CoDreamer" in third_party/r2dreamer/UPSTREAM.md.
+import copy
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -49,8 +51,14 @@ class Links:
     # True on real data (drops are sampled), False in imagination (attention is
     # scaled by the delivery probability).
     sample: bool = True
+    # logistic: Eq. 1, proposal. gaussian: log-normal shadowing, Rappaport Sec. 4.9.
+    delivery: str = "logistic"
+    should_sample_imagined: bool = False
+    chooser: str = "nearest"
 
     def imagined(self) -> "Links":
+        if self.should_sample_imagined:
+            return self
         return replace(self, sample=False)
 
 
@@ -62,13 +70,22 @@ def links_from_config(comm: Mapping) -> Links | None:
         return None
     if mode != "realistic":
         raise ValueError("model.comm.links must be perfect or realistic")
-    if not bool(comm.get("dense", True)):
-        raise ValueError("model.comm.links=realistic needs model.comm.dense=True")
+    delivery = str(comm.get("delivery", "logistic"))
+    if delivery not in ("logistic", "gaussian"):
+        raise ValueError("model.comm.delivery must be logistic or gaussian")
+    chooser = str(comm.get("chooser", "nearest"))
+    if chooser not in ("nearest", "learned"):
+        raise ValueError("model.comm.chooser must be nearest or learned")
+    if chooser == "learned" and bool(comm.get("dense", True)):
+        raise ValueError("model.comm.chooser=learned needs model.comm.dense=False")
     k = comm.get("k_receive", None)
     return Links(
         k_receive=None if k is None else int(k),
         path_loss_exponent=float(comm.path_loss_exponent),
         fade_db=float(comm.fade_db),
+        delivery=delivery,
+        should_sample_imagined=bool(comm.get("should_sample_imagined", False)),
+        chooser=chooser,
     )
 
 
@@ -77,6 +94,7 @@ def delivery_probability(
     comm_range: float,
     path_loss_exponent: float,
     fade_db: float,
+    delivery: str = "logistic",
 ) -> torch.Tensor:
     # Eq. 1, proposal: p = sigmoid((P0 - 10 eta log10(d / d0) - P_th) / s).
     # P_th is set to the received power at the communication range C, that is
@@ -84,6 +102,9 @@ def delivery_probability(
     # reduces to p = sigmoid(-10 eta log10(d / C) / s). P0 and d0 cancel.
     ratio = distance.clamp_min(1e-6) / comm_range
     loss_db = 10.0 * path_loss_exponent * torch.log10(ratio)
+    if delivery == "gaussian":
+        # Rappaport Sec. 4.9: p = Phi(-10 eta log10(d / C) / sigma).
+        return torch.special.ndtr(-loss_db / fade_db)
     return torch.sigmoid(-loss_db / fade_db)
 
 
@@ -110,6 +131,7 @@ class AgentGraph:
         comm_range: float,
         links: Links | None = None,
         noise: torch.Tensor | None = None,
+        gumbel: torch.Tensor | None = None,
     ) -> None:
         # positions: (B, *rest, 2). "rest" is any extra axes such as time.
         # noise: optional (G, N, N) uniform numbers that decide which links are
@@ -134,18 +156,28 @@ class AgentGraph:
         # scaling (perfect links, or sampled drops).
         self.log_delivery = None
         self.noise = None
+        self.gumbel = None
         if links is not None:
-            self._apply_links(links, noise, eye)
+            self._apply_links(links, noise, gumbel, eye)
         # Dense attention mask: real edges plus the self-loop GATv2Conv adds.
         self.mask = self.adjacency | eye
         self._edge_index = None
         self._edge_attr = None
+        self._neighbours = None
 
     def _apply_links(
-        self, links: Links, noise: torch.Tensor | None, eye: torch.Tensor
+        self,
+        links: Links,
+        noise: torch.Tensor | None,
+        gumbel: torch.Tensor | None,
+        eye: torch.Tensor,
     ) -> None:
         delivery = delivery_probability(
-            self.distance, self.comm_range, links.path_loss_exponent, links.fade_db
+            self.distance,
+            self.comm_range,
+            links.path_loss_exponent,
+            links.fade_db,
+            links.delivery,
         )
         if links.sample:
             # Real data: each in-range link is delivered with probability p.
@@ -158,18 +190,73 @@ class AgentGraph:
             # score before the softmax gives alpha_ij proportional to
             # p_ij exp(e_ij). The self-loop always arrives, so its log is 0.
             self.log_delivery = torch.log(delivery).masked_fill(eye, 0.0)
+        if links.chooser == "learned":
+            if gumbel is None:
+                uniform = torch.rand_like(delivery).clamp(1e-9, 1.0 - 1e-9)
+                gumbel = -torch.log(-torch.log(uniform))
+            self.gumbel = gumbel
+            return
         self.adjacency = receive_cap(self.adjacency, self.distance, links.k_receive)
 
     def step(self, index: int) -> "AgentGraph":
         # The graph of time step `index` for a graph whose lead is (B, T). Uses
         # the same drop noise, so it holds exactly the same delivered links.
-        noise = self.noise
-        if noise is not None:
-            worlds = self.lead[0] // self.n_agents
-            noise = noise.reshape(worlds, self.lead[1], *noise.shape[1:])[:, index]
+        worlds = self.lead[0] // self.n_agents
+
+        def at_step(x: torch.Tensor | None) -> torch.Tensor | None:
+            if x is None:
+                return None
+            return x.reshape(worlds, self.lead[1], *x.shape[1:])[:, index]
+
         return AgentGraph(
-            self.positions[:, index], self.n_agents, self.comm_range, self.links, noise
+            self.positions[:, index],
+            self.n_agents,
+            self.comm_range,
+            self.links,
+            at_step(self.noise),
+            at_step(self.gumbel),
         )
+
+    @property
+    def capacity(self) -> int:
+        k = None if self.links is None else self.links.k_receive
+        return self.n_agents - 1 if k is None else min(k, self.n_agents - 1)
+
+    @property
+    def neighbours(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
+        if self._neighbours is None:
+            nearest = self.distance.masked_fill(~self.adjacency, math.inf)
+            _, senders = nearest.topk(self.capacity, dim=-1, largest=False)
+            self._neighbours = (senders, self.adjacency.gather(-1, senders), None)
+        return self._neighbours
+
+    def choose(
+        self,
+        scores: torch.Tensor,
+        k: int | None,
+        temperature: torch.Tensor,
+        should_explore: bool,
+    ) -> "AgentGraph":
+        # Gumbel top-k (Kool et al. 2019) over delivered senders, with a
+        # straight-through weight (Bengio et al. 2013).
+        key = scores.float() / temperature
+        if should_explore and self.gumbel is not None:
+            key = key + self.gumbel
+        key = key.masked_fill(~self.adjacency, -1e4)
+        capacity = self.n_agents - 1 if k is None else min(k, self.n_agents - 1)
+        _, senders = key.topk(capacity, dim=-1)
+        is_kept = self.adjacency.gather(-1, senders)
+        soft = torch.softmax(key, dim=-1).gather(-1, senders)
+        chosen = copy.copy(self)
+        chosen.adjacency = torch.zeros_like(self.adjacency).scatter(
+            -1, senders, is_kept
+        )
+        eye = torch.eye(self.n_agents, dtype=torch.bool, device=senders.device)
+        chosen.mask = chosen.adjacency | eye
+        chosen._edge_index = None
+        chosen._edge_attr = None
+        chosen._neighbours = (senders, is_kept, 1.0 + soft - soft.detach())
+        return chosen
 
     def imagined(self) -> "AgentGraph":
         # The same positions with imagination links: no sampled drops, attention
@@ -239,9 +326,27 @@ class AgentGraph:
     def repeat_steps(self, steps: int) -> "AgentGraph":
         # Same edges copied over a new trailing time axis. Used for imagination,
         # where CoDreamer keeps the starting graph for every imagined step.
-        positions = self.positions.unsqueeze(-2)
-        positions = positions.expand(*self.lead, steps, positions.shape[-1])
-        return AgentGraph(positions, self.n_agents, self.comm_range, self.links)
+        return AgentGraph.stack_steps([self] * steps)
+
+    @staticmethod
+    def stack_steps(graphs: list["AgentGraph"]) -> "AgentGraph":
+        def stack(values: list[torch.Tensor | None]) -> torch.Tensor | None:
+            if values[0] is None:
+                return None
+            return torch.stack(values, 1).flatten(0, 1)
+
+        stacked = copy.copy(graphs[0])
+        stacked.positions = torch.stack([g.positions for g in graphs], -2)
+        stacked.lead = stacked.positions.shape[:-1]
+        for name in ("distance", "adjacency", "mask", "log_delivery"):
+            setattr(stacked, name, stack([getattr(g, name) for g in graphs]))
+        stacked.noise = None
+        stacked.gumbel = None
+        stacked._edge_index = None
+        stacked._edge_attr = None
+        parts = zip(*(g.neighbours for g in graphs))
+        stacked._neighbours = tuple(stack(list(part)) for part in parts)
+        return stacked
 
 
 class GraphLayer(nn.Module):
@@ -308,6 +413,42 @@ class GraphLayer(nn.Module):
             out = out + conv.bias
         return out
 
+    def _gather_conv(self, nodes: torch.Tensor, graph: AgentGraph) -> torch.Tensor:
+        conv = self.conv
+        heads, channels = conv.heads, conv.out_channels
+        groups, n_agents, _ = nodes.shape
+        senders, is_kept, weight = graph.neighbours
+        own = torch.arange(n_agents, device=nodes.device).view(1, n_agents, 1)
+        index = torch.cat([own.expand(groups, n_agents, 1), senders], -1)
+        is_own = torch.ones(groups, n_agents, 1, dtype=torch.bool, device=nodes.device)
+        is_open = torch.cat([is_own, is_kept], -1)
+        slots = index.shape[-1]
+        x_l = conv.lin_l(nodes).view(groups, n_agents, heads, channels)
+        x_r = conv.lin_r(nodes).view(groups, n_agents, heads, channels)
+        rows = torch.arange(groups, device=nodes.device).view(groups, 1, 1)
+        x_j = x_l[rows, index]
+        distance = graph.distance.gather(-1, index).to(x_l.dtype).unsqueeze(-1)
+        edge = conv.lin_edge(distance).view(groups, n_agents, slots, heads, channels)
+        # Brody et al. 2022, Eq. 7.
+        hidden = F.leaky_relu(x_r.unsqueeze(2) + x_j + edge, conv.negative_slope)
+        score = (hidden * conv.att.view(1, 1, 1, heads, channels)).sum(-1)
+        precise = torch.promote_types(score.dtype, torch.float32)
+        score = score.to(precise)
+        if graph.log_delivery is not None:
+            log_delivery = graph.log_delivery.gather(-1, index).to(precise)
+            score = score + log_delivery.unsqueeze(-1)
+        score = score.masked_fill(~is_open.unsqueeze(-1), float("-inf"))
+        alpha = torch.softmax(score, dim=2)
+        if weight is not None:
+            own_weight = is_own.to(weight.dtype)
+            alpha = alpha * torch.cat([own_weight, weight], -1).unsqueeze(-1)
+        alpha = F.dropout(alpha.to(x_l.dtype), p=conv.dropout, training=self.training)
+        out = torch.einsum("gikh,gikhc->gihc", alpha, x_j)
+        out = out.reshape(groups, n_agents, heads * channels)
+        if conv.bias is not None:
+            out = out + conv.bias
+        return out
+
     def forward(self, x: torch.Tensor, graph: AgentGraph) -> torch.Tensor:
         # x may arrive flattened, for example (B*T, F) during imagination.
         # Reshape it to the graph's leading shape first, and restore it at the end.
@@ -316,12 +457,39 @@ class GraphLayer(nn.Module):
         nodes = graph.group(x)
         if self.dense:
             messages = self._dense_conv(nodes, graph)
-        elif graph.log_delivery is not None:
-            raise ValueError("realistic links in imagination need dense=True")
         else:
-            # Original sparse path through torch_geometric's message passing.
-            messages = self.conv(
-                nodes.reshape(-1, shape[-1]), graph.edge_index, graph.edge_attr
-            )
+            messages = self._gather_conv(nodes, graph)
         messages = graph.ungroup(messages).to(x.dtype)
         return torch.cat([x, messages], -1).reshape(*shape[:-1], self.out_dim)
+
+
+class NeighbourChooser(nn.Module):
+    # Learned receive cap: score_ij = q(h_i) . k(h_j) / sqrt(units), Vaswani et al. 2017.
+    def __init__(
+        self,
+        in_dim: int,
+        units: int,
+        temperature_start: float,
+        temperature_end: float,
+        anneal_updates: int,
+    ) -> None:
+        super().__init__()
+        self.query = nn.Linear(in_dim, units)
+        self.key = nn.Linear(in_dim, units)
+        self.scale = 1.0 / math.sqrt(units)
+        self.temperature_start = temperature_start
+        self.temperature_end = temperature_end
+        self.anneal_updates = anneal_updates
+        self.register_buffer("updates", torch.zeros((), dtype=torch.long))
+        self.register_buffer("temperature", torch.tensor(float(temperature_start)))
+
+    def anneal(self) -> None:
+        self.updates += 1
+        progress = (self.updates.float() / self.anneal_updates).clamp(max=1.0)
+        span = self.temperature_end - self.temperature_start
+        self.temperature.copy_(self.temperature_start + span * progress)
+
+    def forward(self, nodes: torch.Tensor) -> torch.Tensor:
+        query = self.query(nodes)
+        key = self.key(nodes)
+        return query @ key.transpose(-1, -2) * self.scale
