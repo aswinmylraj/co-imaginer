@@ -10,6 +10,8 @@ __pycache__/
 .pytest_cache/
 .claude/settings.local.json
 documentation/**/*.pdf
+!documentation/final_report.pdf
+!documentation/figures/results/*.pdf
 runs/
 wandb/
 logdir/
